@@ -3,12 +3,12 @@
 // Uso: node tools/browser_selftest.mjs [caminho-do-navegador]   (padrao: brave-browser)
 import { spawn } from "node:child_process";
 import { resolve } from "node:path";
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 const bin = process.argv[2] || process.env.HOME + "/.local/bin/brave-browser", port = 9300 + Math.floor(Math.random() * 500);
-const prof = mkdtempSync(join(tmpdir(), "snesamp-br-"));
+const PROFILE = mkdtempSync(join(tmpdir(), "snesamp-br-")), prof = PROFILE;
 const br = spawn(bin, ["--headless=new", "--no-sandbox", "--disable-gpu", `--remote-debugging-port=${port}`, `--user-data-dir=${prof}`, "about:blank"], { stdio: "ignore" });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let ws, id = 0;
@@ -38,4 +38,4 @@ try {
   console.log(text || "SEM RESULTADO (tempo esgotado)");
   for (const l of logs) console.log(l);
   process.exitCode = text.startsWith("SELFTEST_OK") ? 0 : 1;
-} finally { br.kill(); setTimeout(() => process.exit(process.exitCode || 0), 100); }
+} finally { br.kill(); setTimeout(() => { try { rmSync(PROFILE, { recursive: true, force: true }); } catch {} process.exit(process.exitCode || 0); }, 300); }

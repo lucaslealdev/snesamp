@@ -5,27 +5,75 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>SNESAMP - gerador de ROM de player de musica para SNES</title>
 <style>
-  :root { color-scheme: dark; --bg:#14161d; --card:#1e222c; --fg:#e8eaf0; --mut:#8b93a7; --acc:#4cd964; --warn:#ffb020; --err:#ff5a5f; }
-  body { margin:0; font:15px/1.45 system-ui,sans-serif; background:var(--bg); color:var(--fg); }
+  :root { color-scheme: dark; --bg:#14161d; --card:#1e222c; --line:#3a4052; --fg:#e8eaf0; --mut:#8b93a7; --acc:#4cd964; --warn:#ffb020; --err:#ff6b6f; --blue:#2f6fed;
+          --ease-in:cubic-bezier(0.16, 1, 0.3, 1); --ease-out:cubic-bezier(0.2, 0.8, 0.3, 1); }
+  * { box-sizing:border-box; }
+  body { margin:0; font:15px/1.5 system-ui,sans-serif; background:var(--bg); color:var(--fg); }
   main { max-width:860px; margin:0 auto; padding:24px 16px 64px; }
   h1 { margin:0 0 4px; font-size:26px; letter-spacing:.5px; } h1 span { color:var(--acc); }
-  p.lead { margin:0 0 20px; color:var(--mut); }
-  .privacy { color:var(--acc); font-weight:600; }
-  #drop { border:2px dashed #3a4052; border-radius:12px; padding:28px; text-align:center; background:var(--card); cursor:pointer; }
-  #drop.over { border-color:var(--acc); background:#1f2a24; }
-  #drop input { display:none; }
+  p { margin:0 0 12px; }
+  .lead { color:var(--mut); max-width:65ch; }
+  .privacy { color:var(--acc); font-weight:600; max-width:65ch; }
+
+  /* tudo que se clica nao seleciona texto */
+  button, a.btn, label, select, summary, .drop, .row-num, .dur { user-select:none; -webkit-user-select:none; }
+  button, a.btn, select, .drop, label { cursor:pointer; }
+  [aria-disabled="true"], :disabled { cursor:not-allowed; }
+
+  /* foco leve: anel fino e translucido, so com teclado */
+  :focus { outline:none; }
+  :focus-visible, .drop:focus-within { outline:2px solid color-mix(in srgb, var(--acc) 35%, transparent); outline-offset:1px; }
+
+  .sr-only { position:absolute; width:1px; height:1px; margin:-1px; padding:0; overflow:hidden; clip:rect(0 0 0 0); border:0; white-space:nowrap; }
+  .drop { display:block; position:relative; border:2px dashed var(--line); border-radius:12px; padding:28px 16px; text-align:center; background:var(--card);
+          transition:border-color .15s var(--ease-in), background-color .15s var(--ease-in); }
+  .drop:hover { border-color:#566080; }
+  .drop.over { border-style:solid; border-color:var(--acc); background:#1f2a24; }
+  .drop .over-msg { display:none; } .drop.over .idle-msg { display:none; } .drop.over .over-msg { display:inline; font-weight:600; }
+
   ul#list { list-style:none; margin:16px 0; padding:0; display:grid; gap:8px; }
-  #list li { background:var(--card); border-radius:10px; padding:10px 12px; display:grid; grid-template-columns:auto 1fr auto auto auto auto auto; gap:8px; align-items:center; }
+  #list li { background:var(--card); border-radius:10px; padding:10px 12px; display:grid; grid-template-columns:auto 1fr auto auto auto auto auto; gap:8px; align-items:center;
+             overflow:hidden; animation:row-in .22s var(--ease-in); transition:height .16s var(--ease-out), opacity .12s var(--ease-out), padding .16s var(--ease-out), margin .16s var(--ease-out); }
+  #list li.leaving { opacity:0; height:0 !important; padding-top:0; padding-bottom:0; margin-top:-8px; }
+  @keyframes row-in { from { opacity:0; transform:translateY(-4px); } to { opacity:1; transform:none; } }
   #list li small { grid-column:2 / -1; color:var(--mut); } #list li progress { grid-column:2 / -1; width:100%; }
-  #list input { background:#12141a; color:var(--fg); border:1px solid #3a4052; border-radius:6px; padding:6px 8px; min-width:0; }
-  #list select, button, a#download { background:#2a3040; color:var(--fg); border:1px solid #3a4052; border-radius:6px; padding:6px 10px; font:inherit; }
-  button:disabled { opacity:.4; } .dur { color:var(--mut); font-variant-numeric:tabular-nums; }
+  #list input[type=text] { background:#12141a; color:var(--fg); border:1px solid var(--line); border-radius:6px; padding:6px 8px; min-width:0; font:inherit; }
+  .row-num { font-variant-numeric:tabular-nums; color:var(--mut); }
+  #list select, button, a.btn, .opts select { background:#2a3040; color:var(--fg); border:1px solid var(--line); border-radius:6px; padding:6px 10px; font:inherit;
+        transition:background-color .12s var(--ease-in), border-color .12s var(--ease-in), opacity .12s var(--ease-in); }
+  button:hover:not([aria-disabled="true"]):not(:disabled), a.btn:hover:not([aria-disabled="true"]), select:hover:not(:disabled) { background:#343c52; border-color:#566080; }
+  button:disabled, select:disabled, input:disabled { opacity:.45; }
+  .dur { color:var(--mut); font-variant-numeric:tabular-nums; }
   .err { color:var(--err); } .warn { color:var(--warn); }
-  .opts { display:flex; flex-wrap:wrap; gap:16px; align-items:center; margin:12px 0; color:var(--mut); }
-  #meter { padding:12px; background:var(--card); border-radius:10px; }
-  #generate { background:var(--acc); color:#08210f; font-weight:700; border:0; padding:10px 22px; font-size:16px; }
-  a#download { display:inline-block; text-decoration:none; background:#2f6fed; border:0; font-weight:700; margin-left:8px; }
-  footer { margin-top:32px; color:var(--mut); font-size:13px; }
+
+  .opts { display:flex; flex-wrap:wrap; gap:8px 20px; align-items:center; margin:12px 0; color:var(--mut); }
+  .opts label { display:inline-flex; gap:8px; align-items:center; }
+  #meter { padding:12px; background:var(--card); border-radius:10px; max-width:100%; }
+  .actions { display:flex; flex-wrap:wrap; gap:12px; align-items:center; margin:16px 0 8px; }
+  #generate { position:relative; overflow:hidden; background:var(--acc); color:#08210f; font-weight:700; border:0; padding:10px 22px; font-size:16px; min-width:150px; z-index:0; }
+  #generate:hover:not([aria-disabled="true"]) { background:#63e179; }
+  #generate::before { content:""; position:absolute; inset:0; z-index:-1; background:#39b04e; transform-origin:left; transform:scaleX(var(--p, 0)); transition:transform .15s linear; }
+  #generate[aria-busy="true"] { cursor:progress; }
+  #generate[aria-disabled="true"]:not([aria-busy="true"]) { background:#2b3a30; color:#7d907f; }
+  a.btn { display:inline-block; text-decoration:none; padding:10px 22px; font-size:16px; font-weight:700; background:var(--blue); border-color:var(--blue); color:#fff; }
+  a.btn:hover:not([aria-disabled="true"]) { background:#4a82f0; border-color:#4a82f0; }
+  a.btn[aria-disabled="true"] { background:#232838; border-color:var(--line); color:#6c748a; }
+  #why { color:var(--mut); font-size:14px; max-width:60ch; transition:color .2s var(--ease-in); } #why.flash { color:var(--warn); }
+  #log { min-height:1.5em; max-width:65ch; }
+  footer { margin-top:32px; color:var(--mut); font-size:13px; max-width:65ch; }
+
+  .toasts { position:fixed; left:50%; bottom:20px; transform:translateX(-50%); display:grid; gap:8px; z-index:10; }
+  .toast { display:flex; gap:12px; align-items:center; background:#2a3040; border:1px solid #566080; border-radius:10px; padding:10px 14px; box-shadow:0 8px 24px #0008;
+           animation:toast-in .24s var(--ease-in); }
+  .toast.out { animation:toast-out .11s var(--ease-out) forwards; }
+  .toast button { background:transparent; border:1px solid #566080; }
+  @keyframes toast-in { from { opacity:0; transform:translateY(8px); } to { opacity:1; transform:none; } }
+  @keyframes toast-out { to { opacity:0; transform:translateY(4px); } }
+
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation-duration:0.01ms !important; transition-duration:0.01ms !important; }
+  }
+  @media (max-width:560px) { #list li { grid-template-columns:auto 1fr auto auto; } #list li select { grid-column:2; } }
 </style>
 </head>
 <body>
@@ -34,12 +82,13 @@
   <p class="lead">Solte suas músicas e baixe uma ROM <code>.sfc</code> de SNES com um player estilo Winamp.</p>
   <p class="privacy">Nenhum arquivo sai do seu computador: tudo é processado aqui, no navegador.</p>
 
-  <label id="drop">
-    <input id="files" type="file" accept="audio/*,.mp3,.ogg,.wav,.flac,.m4a,.aac,.opus" multiple>
-    Arraste arquivos de áudio aqui ou clique para escolher
+  <label class="drop" id="drop">
+    <input class="sr-only" id="files" type="file" accept="audio/*,.mp3,.ogg,.wav,.flac,.m4a,.aac,.opus" multiple>
+    <span class="idle-msg">Arraste arquivos de áudio aqui ou clique para escolher</span>
+    <span class="over-msg">Solte para adicionar</span>
   </label>
 
-  <ul id="list"></ul>
+  <ul id="list" aria-live="polite"></ul>
 
   <div class="opts">
     <label>Tamanho da ROM
@@ -52,16 +101,21 @@
     <label><input id="spectrum" type="checkbox" checked> espectro (usa ROM)</label>
   </div>
 
-  <div id="meter"></div>
-  <p><button id="generate" type="button" disabled>Gerar ROM</button><a id="download" hidden>Baixar snesamp.sfc</a></p>
-  <p id="log"></p>
-  <pre id="selftest"></pre>
+  <div id="meter" role="status"></div>
+  <div class="actions">
+    <button id="generate" type="button" aria-disabled="true">Gerar ROM</button>
+    <a id="download" class="btn" role="button" href="#" aria-disabled="true">Baixar snesamp.sfc</a>
+    <span id="why" role="status"></span>
+  </div>
+  <p id="log" role="status"></p>
+  <pre id="selftest" class="sr-only"></pre>
 
   <footer>
     O gerador roda localmente; você é responsável pelos arquivos que envia. A ROM contém apenas o player e a música que você escolheu: não a publique se a música não for sua.
     Testado em emulador (Mesen2); hardware real e flashcarts não foram validados.
   </footer>
 </main>
+<div class="toasts" id="toasts" aria-live="polite"></div>
 <script src="dist/site.js"></script>
 </body>
 </html>
