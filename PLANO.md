@@ -1,0 +1,687 @@
+# SNESAMP — plano de projeto
+
+Player de música para SNES com gerador de ROM no navegador.
+O usuário abre o site, solta um ou mais MP3, escolhe ROM de 4 MB ou 8 MB e baixa um `.sfc` com o player estilo Winamp, que toca as músicas por streaming.
+
+Legenda de confiança, usada no plano inteiro:
+- **[GERAL]**: fato de hardware ou formato.
+- **[MEDIDO]**: veio de um port real de SNES (referência da skill `snes-musica`).
+- **[ESTIMADO]**: conta ou extrapolação, ainda sem medição neste projeto.
+- **[A VALIDAR]**: depende de teste no Mesen2 ou no hardware.
+
+Os trechos de código são **esboços curtos** para fixar a ideia. Nenhum está testado, e todo trecho de BRR/SPC700 deve ser conferido contra os scripts de referência da skill.
+
+---
+
+## 0. Visão geral e decisões congeladas
+
+### 0.1 Produto
+
+```
+ [ site estático, JS puro, 100% local ]            [ ROM .sfc gerada ]
+  MP3 ×N  →  decode → mono → resample → BRR   →    template.sfc + faixas BRR
+  tamanho (4/8 MB) → auto-ajuste de taxa            + tabela de faixas + espectro
+  títulos (ID3) / espectro (FFT)                    + títulos + checksum
+```
+
+### 0.2 Decisões
+
+| # | Decisão | Motivo |
+|---|---|---|
+| D1 | Áudio **mono**, 1 voz do DSP em streaming (estéreo fica como extra, etapa 11) | Metade da ROM e da CPU. |
+| D2 | Taxas definidas por **valor de pitch** do DSP: `0x300, 0x400, 0x580, 0x800, 0xB00, 0x1000` (≈ 6, 8, 11, 16, 22, 32 kHz) | `taxa = pitch × 32000 / 4096`. Reamostrar para a taxa exata evita desvio de tom. |
+| D3 | 4 MB = **HiROM** (`$21`). 8 MB = **ExHiROM** (`$25`) | Bancos de 64 KB lineares simplificam o streaming. Os dois mapeamentos compartilham o mesmo código. |
+| D4 | Dois templates de ROM, ambos compilados do mesmo fonte: `hirom4.sfc` e `exhirom8.sfc` | A diferença é só o `.cfg` do linker, o cabeçalho e a base de endereços. |
+| D5 | Transferência 65816→ARAM por **handshake de 3 bytes** (9 bytes = 1 bloco BRR = 3 apertos) | Simples. O player não tem outro jogo competindo pela CPU. HDMA fica como plano B (etapa 1.7). |
+| D6 | Seek e pause usam **keyframes BRR** (bloco filtro 0 a cada ~0,5 s) | BRR depende das amostras anteriores. Sem keyframe, um seek estala. |
+| D7 | Gerador: **JS sem dependências**, ES modules, encoder BRR num Web Worker | O site funciona offline e não envia nada a servidor. |
+| D8 | Toolchain: **ca65/ld65** (65816), **asar** (SPC700), **Mesen2 sem interface** para testes | Segue as skills `snes-criacao` e `snes-musica`. |
+| D9 | Alvo de validação: **emulador** (Mesen2, depois bsnes). Hardware real fica como "não validado" até alguém testar | Regra de honestidade da skill. |
+
+### 0.3 Estrutura de pastas
+
+```
+snesamp/
+├── PLANO.md
+├── rom/
+│   ├── src/            main.s ppu.s input.s ui.s player.s stream.s data.inc
+│   ├── spc/            driver.s            (asar, arch spc700)
+│   ├── cfg/            hirom4.cfg exhirom8.cfg
+│   ├── gfx/            skin.png font.png   (gerados por script)
+│   └── Makefile        → build/hirom4.sfc, build/exhirom8.sfc, build/manifest.json
+├── web/
+│   ├── index.html
+│   ├── js/             main.js audio.js resample.js brr.js brr.worker.js
+│   │                   preemph.js fit.js spectrum.js id3.js rom.js layout.js
+│   └── templates/      (gerado: templates em base64 + manifest)
+├── tools/              scripts de teste (python/node), runner do Mesen2
+└── tests/              fixtures (WAVs sintéticos), testes de unidade do JS
+```
+
+---
+
+## Etapa 1 — Núcleo de áudio (protótipo, a parte arriscada)
+
+Meta: uma ROM mínima toca um WAV fixo por streaming a 32 kHz sem falhar. Se isto não funcionar, o resto do projeto não importa. Faça esta etapa antes de qualquer interface.
+
+### 1.1 Referência de BRR (Python)
+- Usar `scripts/brr.py enc` e `dsp_model.py check` da skill `snes-musica` como **referência bit-exata**.
+- Gerar fixtures: seno 1 kHz, varredura 100 Hz–15 kHz, trecho de música de 30 s (o seu, sem redistribuir).
+- Saída: `fixtures/*.brr` + `*.brr.json`.
+
+```bash
+S=~/.claude/plugins/cache/snes-skillset/snes-musica/*/skills/snes-musica/scripts
+python3 $S/brr.py enc fixtures/sweep.wav fixtures/sweep.brr --rate 32000 --lim 32000
+python3 $S/dsp_model.py check fixtures/sweep.brr   # 0 estouros da gaussiana
+```
+
+### 1.2 Driver SPC700 mínimo
+- Compilar com asar. Inicializar o DSP, apontar `DIR`, tocar **uma voz em laço** com um sample curto residente na ARAM.
+- Critério: `dsp_trace.lua` no Mesen2 mostra KON e pitch corretos.
+
+```asm
+arch spc700
+macro dspw(reg, val)
+    mov $F2, #<reg>
+    mov $F3, #<val>
+endmacro
+
+org $0200
+start:
+    mov x, #$EF : mov sp, x
+    %dspw($6C, $20)        ; FLG: mute off, eco off (bit5 = desliga escrita do eco)
+    %dspw($5D, $02)        ; DIR = $0200 (página)
+    %dspw($0C, $7F) : %dspw($1C, $7F)   ; volume mestre L/R
+    %dspw($00, $7F) : %dspw($01, $7F)   ; voz 0: vol L/R
+    %dspw($02, $00) : %dspw($03, $10)   ; pitch $1000 = 32 kHz
+    %dspw($04, $00)                     ; SRCN 0
+    %dspw($05, $FF) : %dspw($06, $E0)   ; ADSR "sem envelope" (sustain pleno)
+    %dspw($4C, $01)                     ; KON voz 0
+    bra $
+```
+
+### 1.3 Upload do driver pelo IPL (lado 65816)
+O SPC700 sai do reset com o IPL ROM esperando o protocolo de upload pelas portas `$2140–$2143`.
+
+```asm
+; 65816, A 8 bits, X/Y 16 bits
+wait_ipl:  lda $2140 : cmp #$AA : bne wait_ipl
+           lda $2141 : cmp #$BB : bne wait_ipl
+           ldx #DRIVER_ARAM_ADDR  : stx $2142      ; destino na ARAM
+           lda #$01 : sta $2141                    ; != 0 → "vou enviar"
+           lda #$CC : sta $2140
+wait_cc:   lda $2140 : cmp #$CC : bne wait_cc
+           ldy #0 : ldx #0                         ; X = contador de bytes
+upload:    lda driver,y : sta $2141
+           txa : sta $2140                         ; contador (8 bits)
+wait_ack:  cmp $2140 : bne wait_ack
+           iny : inx : cpy #DRIVER_SIZE : bne upload
+           ; fim: endereço de execução em $2142, $2141=0, contador+2 (nunca 0) em $2140
+```
+
+### 1.4 Anel de streaming na ARAM
+- Anel de **16 KB** (1820 blocos ≈ 0,9 s a 32 kHz) [ESTIMADO]; tamanho configurável.
+- `DIR` aponta para o anel. Todos os blocos têm flags 0, **exceto o último do anel**, que recebe `END|LOOP` (`header |= 0x03`) e laça para o início.
+- O 65816 nunca escreve nos blocos à frente da posição de leitura estimada.
+
+```
+ARAM: $0000-$01FF  página 0/pilha     $0200-$05FF  driver + DIR
+      $0600-$3FFF  anel (≈ 14 KB)     ...  resto livre
+```
+
+### 1.5 Estimativa da posição de leitura (lado SPC700)
+Com o timer 0 a 250 Hz (`T0 target = 32`, relógio de 8 kHz), cada tique avança `pitch/512` blocos. A 32 kHz isso dá 8 blocos por tique [GERAL; conta confirmada em port real, MEDIDO].
+
+```asm
+; timer 0: 8 kHz / 32 = 250 Hz
+    mov $FA, #32
+    mov $F1, #$01            ; liga timer 0
+tick:
+    mov a, $FD               ; lê e zera o contador do timer 0
+    beq tick_done
+    ; read_blk += pitch_hi * 8 (pitch/512 = pitch_hi/2; calibrar)
+    ...
+tick_done:
+    mov $F6, read_blk_lo     ; devolve a posição ao 65816 pela porta 2
+```
+
+### 1.6 Transferência por handshake
+Protocolo: porta 0 = contador de sequência, portas 1–3 = dados. **3 apertos = 1 bloco BRR de 9 bytes.**
+
+```asm
+; 65816: manda 1 bloco (X → ROM, Y → posição no anel)
+send_block:
+    jsr send3 : jsr send3 : jsr send3 : rts
+send3:
+    lda $0000,x : sta $2141 : lda $0001,x : sta $2142 : lda $0002,x : sta $2143
+    inc seq : lda seq : sta $2140         ; porta 0 muda = "dado novo"
+@w: lda $2140 : cmp seq : bne @w          ; SPC700 ecoa o contador
+    inx : inx : inx : rts
+```
+
+```asm
+; SPC700: recebe 3 bytes e grava no anel
+rx:   cmp a, $F4 : beq rx                  ; espera mudar a porta 0
+      mov a, $F4 : mov last, a
+      mov a, $F5 : mov (wp)+, a ...        ; esboço
+```
+
+Custos [MEDIDO em outro port, ESTIMADO aqui]: 363 clocks mestres por byte → ~984 B/quadro no máximo. A 32 kHz o player precisa de ~300 B/quadro, ou seja ~0,3 de quadro de CPU. O SPC700 gasta ~20 ciclos por byte → ~35 % do quadro dele.
+
+### 1.7 Plano B: HDMA nas portas
+Só se 1.6 não aguentar a 32 kHz com a UI rodando. Ver `orcamento.md` da skill: 4 canais HDMA (p0 = contador por linha). Atenção aos bugs reais: troca de tabela não atômica e receptor sem timeout.
+
+### 1.8 Controle de fluxo e subfluxo (underrun)
+- O 65816 mantém `escrita − leitura ≥ 96 blocos` (≈ 48 ms a 32 kHz).
+- Diferença negativa = DSP passou da escrita → reposicionar a escrita à frente da leitura. **Nunca interpretar como "cheio"** (bug real, ver `orcamento.md`).
+- O driver silencia (volume 0 com rampa curta) se a folga cair abaixo de 8 blocos e avisa o 65816 por uma porta.
+
+### 1.9 Validação sem interface
+- Mesen2 headless 60 s: `dsp_trace.lua` captura KON, pitch e escritas no anel.
+- Reproduzir o mesmo BRR com `dsp_model.py render` e comparar com a captura (`dsp_trace_diff.py`).
+- Rodar nas taxas 8, 16 e 32 kHz. Registrar uso de CPU (`snes-otimizacao`, perfil por quadro).
+
+**Pronto quando:** 60 s a 32 kHz sem subfluxo e sem estalos, captura == simulação, uso de CPU medido e anotado no plano.
+
+---
+
+### 1.10 Resultado da etapa 1 (implementada)
+
+Código: `rom/spc/driver.s` (driver), `rom/src/main.s` (65816), `tools/` (fixtures, empacotador, checksum, anel), `tests/*.lua` (Mesen2 sem interface). `make` gera `build/hirom4.sfc` (HiROM 4 MB, já com cabeçalho e checksum); `make B=build/16k BRR=tests/fixtures/musica30s_16k.brr` usa outra faixa.
+
+**VALIDADO** (Mesen2 sem interface em `~/.local/share/snes-tools/mesen`, NTSC, RAM do 65816 zerada pelo código, ARAM inicial do emulador):
+
+| teste | 8 kHz | 16 kHz | 32 kHz |
+|---|---|---|---|
+| 60 s, `tests/stream_test.lua`: subfluxos / erros de handshake | 0 / 0 | 0 / 0 | 0 / 0 |
+| folga mínima do anel (alvo 1000 de 1600 blocos) | 990 | 980 | 928 |
+| deriva da estimativa do timer × posição real do DSP em 60 s (`tests/estimator_test.lua`) | 2 blocos | 4 blocos | 8 blocos (1 tique) |
+| CPU do 65816 (`tests/cpu_test.lua`), quadros de 262 linhas | 0,14 | 0,27 | ≈ 0,54 [ESTIMADO, linear] |
+
+- Integridade do anel (`tools/check_ring.py`, dump da ARAM em 2 instantes a 32 kHz): todos os blocos batem com a faixa de origem, em sequência, só o último bloco do anel com END|LOOP.
+- A faixa de 30 s dá a volta 2 vezes nos 60 s (emenda sem estalo medida? **não**: só confirmado que o fluxo não para).
+- O custo de CPU a 32 kHz não foi medido direto: o laço passa a ocupar ~2 quadros por volta e a medição por linha deixa de valer. A extrapolação dos pontos de 8 e 16 kHz dá ≈ 4,3 linhas por bloco (≈ 270 µs). **Isso é quase o dobro do que o plano esperava (≈ 0,3).** Para 32 kHz a UI da etapa 6 terá menos da metade do quadro. 16 kHz (0,27) cabe com folga.
+
+**Mudanças em relação ao esboço acima** (medidas ou forçadas por bug):
+1. **A faixa traz END no último bloco do BRR** (o `brr.py enc` marca). Se passar direto ao anel, a voz para na primeira volta (envelope 0 aos ~30 s). O driver zera `END|LOOP` de todo cabeçalho recebido e põe `END|LOOP` só no último bloco do anel.
+2. **Posição de leitura**: 3 portas (`$F5` = lo, `$F6` = hi 4 bits + flags, `$F7` = checksum `lo^hi^$5A`); o 65816 repete a leitura se o checksum falhar. Duas leituras de um contador de 16 bits em portas separadas rasgam.
+3. **Contadores de 12 bits** (`wtotal − rpos` mod 4096; ≥ 2048 = o DSP passou da escrita). Sem ambiguidade entre "cheio" e "vazio" (bug 3 de `orcamento.md`).
+4. **Recepção do bloco inteiro em sequência** no SPC700 (3 pacotes seguidos, sem tique/comando entre eles), eco logo depois de ler a última porta, contabilidade (ponteiro, contador, volta do anel) uma vez por bloco. A 1ª versão (contabilidade por pacote) fazia ~1800 blocos/s e não sustentava 32 kHz (2000 blocos/s). A versão atual sustenta os 2000.
+5. **Comandos** (RESTART com pitch, PLAY, STOP, PITCH) viajam no mesmo canal: bit 7 do byte da porta 0 = comando. Só entre blocos.
+6. **Underrun**: o SPC700 solta KOFF e liga a flag se a folga < 8 blocos; o 65816 reinicia pelo mesmo caminho do início (RESTART, pré-carga de 900 blocos, PLAY). O caminho de recuperação funcionou numa falha acidental durante o desenvolvimento, mas **não há teste automático dele**.
+7. **Banco**: 7281 blocos por banco (65.529 B); `tools/pack_brr.py` preenche o resto com `$FF`. O 65816 pula o fim do banco quando `lo ≥ $FFF8`. A faixa de 540 KB atravessa 9 bancos e foi tocada inteira.
+8. Código no banco `$C0` a partir de `$C08000` (o reset em `$00:FFFC` só vê a metade alta). DBR = 0 para as portas; dados da ROM por endereçamento longo.
+9. Handshake de 3 bytes bastou: **o plano B de HDMA (1.7) não foi necessário** para o protótipo, mas a margem de CPU a 32 kHz é pequena (ver acima).
+
+**NÃO VALIDADO**: audição (nada foi ouvido); comparação amostra a amostra do DSP com `dsp_model.py render` (no lugar dela foram feitas a integridade do anel e a posição do DSP, que cobrem o transporte, não o timbre); `dsp_trace.lua` não foi usado para checar KON/pitch além de `envVolume`; hardware real, bsnes, flashcarts; PAL; 30 min; recuperação de underrun sob teste; emenda do fim da faixa para o início.
+
+## Etapa 2 — Esqueleto da ROM (HiROM 4 MB)
+
+### 2.1 Cabeçalho e vetores
+```asm
+.segment "HEADER"                      ; arquivo $00FFC0 (HiROM)
+    .byte "SNESAMP"                    ; título: 21 bytes, completar com espaços
+    .res  14, ' '
+    .byte $21                          ; mapeamento: HiROM, SlowROM  ($25 = ExHiROM)
+    .byte $00                          ; chipset: ROM simples
+    .byte $0C                          ; tamanho: 2^12 KB = 4 MB      ($0D = 8 MB)
+    .byte $00                          ; SRAM
+    .byte $01                          ; região: NTSC
+    .byte $00, $00                     ; desenvolvedor, versão
+    .word $FFFF, $0000                 ; complemento, checksum (o gerador recalcula)
+.segment "VECTORS"
+    .word 0,0, 0,0, 0, nmi, 0, 0       ; nativo: COP BRK ABORT NMI RESET IRQ
+    .word 0,0, 0,0, 0, 0, reset, 0     ; emulação: ... RESET em $FFFC
+```
+(Conferir a ordem exata dos vetores com o manual na skill `snes-dev`.)
+
+### 2.2 Linker config HiROM 4 MB
+```
+MEMORY { ROM: start=$C00000, size=$400000, fill=yes, fillval=$FF; }   # bancos $C0-$FF
+SEGMENTS { CODE: load=ROM; ...  HEADER: load=ROM, start=$C0FFC0; }
+```
+- Código, fontes e gráficos ficam no **banco `$C0`**. O áudio ocupa os bancos `$C1…`.
+- O `Makefile` gera `build/manifest.json` a partir do mapa do ld65 (ver 3.3).
+
+### 2.3 Inicialização
+- Desligar NMI e HDMA, forçar blank, limpar VRAM/OAM/CGRAM, `$4200` ligar NMI e leitura automática de joypad.
+- Contador de quadros no NMI. Teste automático: a ROM deve chegar ao loop principal e escrever uma marca em WRAM que o Lua do Mesen2 lê.
+
+### 2.4 Checksum (script de pós-build, reutilizado pelo JS na etapa 4.9)
+O mesmo algoritmo roda no site. Teste cruzado: o checksum do build (Python) deve ser idêntico ao do JS.
+
+**Pronto quando:** `hirom4.sfc` abre no Mesen2, tela de teste aparece, checksum válido (o Mesen2 não reclama do cabeçalho), CI local roda o teste headless.
+
+---
+
+## Etapa 3 — Formato de dados e manifesto
+
+### 3.1 Tabela de faixas (dentro do template, no banco do código)
+Um registro de **24 bytes** por faixa (até 99 faixas):
+
+```
++0   u24  brr_addr      endereço CPU do 1º bloco BRR
++3   u24  n_blocks      quantidade de blocos de 9 bytes
++6   u16  pitch         valor do registrador de pitch do DSP
++8   u24  spec_addr     espectro (8 B por quadro de espectro)
++11  u16  spec_frames
++13  u24  loop_block    $FFFFFF = sem laço interno
++16  u16  key_every     blocos entre keyframes (filtro 0)
++18  u16  duration_s
++20  u16  title_idx     índice na tabela de títulos (32 B cada)
++22  u8   flags         bit0 = pular na playlist
++23  u8   reservado
+```
+
+### 3.2 Regras de endereçamento
+- Nenhum bloco BRR atravessa o fim de um banco de 64 KB → o alocador alinha cada faixa a 9 bytes e **divide faixas grandes em segmentos por banco**, ou deixa o 65816 trocar de banco a cada bloco (decidir na 5.2).
+- Endereços sempre em 24 bits CPU. O JS converte *offset no arquivo → endereço CPU* com uma função única (ver 7.3).
+
+### 3.3 `manifest.json` (gerado pelo build do template)
+```json
+{ "variant": "hirom4", "romSize": 4194304, "headerOffset": 65472,
+  "trackTable": 61440, "titleTable": 63488, "maxTracks": 99,
+  "codeBankOffset": 0, "dataStart": 65536, "fontTiles": 0 }
+```
+O JS não tem endereço fixo escrito à mão: tudo vem do manifesto.
+
+**Pronto quando:** o formato está escrito, um teste lê uma tabela criada por Python e o 65816 a exibe na tela (títulos e durações).
+
+---
+
+## Etapa 4 — Gerador de ROM em JS
+
+### 4.1 Interface de upload
+- Drag & drop e seletor de arquivos, lista reordenável (arrastar), remoção, seletor **4 MB / 8 MB**, medidor de ROM.
+- Validação: extensão e tamanho, `decodeAudioData` falhando → mensagem clara por arquivo.
+- Tudo local; uma linha visível: "nenhum arquivo sai do seu computador".
+
+### 4.2 Decodificação e reamostragem
+```js
+async function decode(file, ctx) {
+  const buf = await ctx.decodeAudioData(await file.arrayBuffer());
+  return mixToMono(buf);                       // Float32Array
+}
+async function resample(mono, srcRate, dstRate) {
+  const len = Math.ceil(mono.length * dstRate / srcRate);
+  const off = new OfflineAudioContext(1, len, dstRate);
+  const b = off.createBuffer(1, mono.length, srcRate); b.copyToChannel(mono, 0);
+  const s = off.createBufferSource(); s.buffer = b; s.connect(off.destination); s.start();
+  return (await off.startRendering()).getChannelData(0);
+}
+```
+- `dstRate = pitch × 32000 / 4096` (ex.: `0x800 → 16000 Hz`).
+- Reamostragem com filtro anti-alias razoável. O `OfflineAudioContext` já faz isso. Teste: seno 3 kHz a 8 kHz não aliasa.
+- Normalizar pelo pico e, depois, ganho perceptivo (ver 8.3).
+
+### 4.3 Encoder BRR (Web Worker)
+Esboço do encoder em malha fechada (4 filtros × 13 shifts por bloco). Operar no domínio de 15 bits, como o hardware:
+
+```js
+const PRED = [
+  (p1, p2) => 0,
+  (p1, p2) => p1 + ((-p1) >> 4),
+  (p1, p2) => p1 * 2 + ((-p1 * 3) >> 5) - p2 + (p2 >> 4),
+  (p1, p2) => p1 * 2 + ((-p1 * 13) >> 6) - p2 + ((p2 * 3) >> 4),
+];
+const wrap15 = (s) => (s << 17) >> 17;
+const clamp16 = (s) => Math.max(-32768, Math.min(32767, s));
+
+function encodeBlock(x /*16 amostras Int16*/, st /*{p1,p2}*/, forceFilter0) {
+  let best = null;
+  for (let f = forceFilter0 ? 0 : 0; f < (forceFilter0 ? 1 : 4); f++)
+    for (let shift = 0; shift <= 12; shift++) {
+      let p1 = st.p1, p2 = st.p2, err = 0; const nib = new Int8Array(16);
+      for (let i = 0; i < 16; i++) {
+        const pred = PRED[f](p1, p2), tgt = x[i] >> 1;
+        let n = Math.round((tgt - pred) / ((1 << shift) / 2));
+        n = Math.max(-8, Math.min(7, n));
+        const s = wrap15(clamp16(((n << shift) >> 1) + pred));
+        err += (s - tgt) ** 2; nib[i] = n; p2 = p1; p1 = s;
+      }
+      if (!best || err < best.err) best = { err, f, shift, nib, p1, p2 };
+    }
+  return best;   // header = shift<<4 | f<<2 | loop<<1 | end ; depois 8 bytes de nibbles
+}
+```
+- **Conferir bit a bit contra `brr.py`** (teste na 4.10). Qualquer divergência vira bug aqui, nunca no Python.
+- **Keyframes**: `forceFilter0 = (blocoIdx % keyEvery === 0)`. Com `keyEvery = taxa/16/2` (0,5 s).
+- **Limite de pico** (`--lim 32000`) e checagem da gaussiana (`dsp_model.py check`) feitos nos fixtures, e a regra de pico replicada no JS.
+- O worker processa por faixa e envia progresso (`postMessage({id, pct})`); o worker pool usa `navigator.hardwareConcurrency`.
+
+### 4.4 Pré-ênfase
+- FIR curto (≈ 9–15 taps) que compensa a queda da gaussiana, **antes** do BRR, calculado por taxa (menos taxa → mais compensação).
+- Coeficientes vêm de `dsp_model.py preemph` e ficam em tabela no JS, por pitch.
+- Opção "pré-ênfase: desligada / suave / forte" no site (A/B pelo ouvido, etapa 8).
+
+### 4.5 Orçamento e auto-ajuste de taxa
+```js
+const PITCHES = [0x300, 0x400, 0x580, 0x800, 0xB00, 0x1000];
+const rateOf = (p) => p * 32000 / 4096;
+const OVERHEAD = 128 * 1024;                       // código, gráficos, tabelas
+
+function fit(tracks, romBytes, spectrumBytes) {
+  const budget = romBytes - OVERHEAD - spectrumBytes;
+  for (const p of [...PITCHES].reverse()) {         // da maior para a menor
+    const total = tracks.reduce((a, t) => a + Math.ceil(t.sec * rateOf(p) / 16) * 9, 0);
+    if (total <= budget) return { pitch: p, total };
+  }
+  return null;                                       // nem a menor cabe: avisar
+}
+```
+- Modo **automático** (mesma taxa para todas) e **manual por faixa** (o usuário sobe uma faixa e o auto-ajuste rebaixa o resto).
+- Medidor ao vivo: `ROM 6,2 / 8 MB`, taxa por faixa, minutos totais. Abaixo de 8 kHz: aviso; abaixo de 6 kHz: "não cabe, remova faixas ou use 8 MB".
+- No ExHiROM, o orçamento real é ~7,8 MB (ver 7.2).
+
+### 4.6 Espectro (FFT)
+- FFT radix-2 própria (≈ 40 linhas), janela de Hann, 1024 pontos, **30 quadros/s**, 16 barras em escala log de 40 Hz a 16 kHz, 4 bits por barra → **8 bytes por quadro** (240 B/s ≈ 1–5 % da ROM) [ESTIMADO].
+
+```js
+function bars16(mag, sr) {                       // mag: Float32Array(N/2)
+  const out = new Uint8Array(16), hz = (i) => 40 * Math.pow(16000 / 40, i / 16);
+  for (let b = 0; b < 16; b++) {
+    const lo = Math.floor(hz(b) / sr * 2 * mag.length),
+          hi = Math.max(lo + 1, Math.floor(hz(b + 1) / sr * 2 * mag.length));
+    let m = 0; for (let k = lo; k < hi; k++) m = Math.max(m, mag[k]);
+    out[b] = Math.max(0, Math.min(15, Math.round((20 * Math.log10(m + 1e-9) + 70) / 70 * 15)));
+  }
+  return out;
+}
+const pack = (b) => Array.from({ length: 8 }, (_, i) => (b[2 * i] << 4) | b[2 * i + 1]);
+```
+- Computar sobre o **áudio já reamostrado e processado** (o que o SNES realmente toca).
+- Opção "sem espectro" no site libera ROM. Alternativa sem dados: VU simples pelo `ENVX/OUTX` do DSP (etapa 6).
+
+### 4.7 Metadados (ID3)
+- Parser mínimo de ID3v2 (`TIT2`, `TPE1`, `TALB`; UTF-16 e Latin-1). Fallback: nome do arquivo.
+- Título editável no site. Limite de 32 caracteres exibidos; conversão para o conjunto de caracteres da fonte (substituir o resto por `?`; ver 6.3).
+
+### 4.8 Montagem da ROM
+- Alocador: percorre as faixas, alinha, reserva espectro e títulos, grava a tabela de faixas conforme a 3.1.
+
+```js
+function buildRom(tpl /*{bytes, manifest}*/, tracks, size) {
+  const rom = new Uint8Array(size).fill(0xFF);
+  rom.set(tpl.bytes, 0);
+  let cur = tpl.manifest.dataStart;                       // arquivo, nunca CPU
+  tracks.forEach((t, i) => {
+    cur = skipBankEnd(cur, t.brr.length);                 // não atravessar banco
+    rom.set(t.brr, cur);
+    writeTrackRecord(rom, tpl.manifest, i, { addr: cpuAddr(cur, size), ...t });
+    cur += t.brr.length;
+    // espectro e título seguem a mesma regra
+  });
+  fixChecksum(rom, tpl.manifest.headerOffset);
+  return rom;
+}
+```
+
+### 4.9 Checksum e download
+```js
+function fixChecksum(rom, h) {
+  rom.set([0xFF, 0xFF, 0x00, 0x00], h + 0x1C);        // complemento/checksum provisórios
+  let s = 0; for (let i = 0; i < rom.length; i++) s = (s + rom[i]) & 0xFFFF;
+  rom[h + 0x1E] = s & 0xFF; rom[h + 0x1F] = s >> 8;
+  const c = s ^ 0xFFFF; rom[h + 0x1C] = c & 0xFF; rom[h + 0x1D] = c >> 8;
+}
+const url = URL.createObjectURL(new Blob([rom], { type: 'application/octet-stream' }));
+```
+- A ROM é sempre preenchida até 4 ou 8 MB (potência de 2), o que mantém o checksum simples.
+- Nome do arquivo: `snesamp.sfc`.
+
+### 4.10 Testes do gerador (Node, sem navegador)
+- BRR do JS == BRR do `brr.py` (byte a byte) nos fixtures.
+- Alocador: nenhum bloco atravessa banco, tabela consistente, endereços dentro do mapa.
+- Checksum JS == checksum Python.
+- Auto-ajuste: casos de borda (1 faixa de 20 min em 4 MB, 30 faixas curtas, nada cabe).
+- Teste de ponta a ponta: gerar a ROM no Node → rodar no Mesen2 headless → conferir faixa 1 tocando.
+
+**Pronto quando:** a página gera uma ROM de 4 MB com 3 MP3 que o Mesen2 abre e toca (ainda sem a UI bonita), e os testes passam.
+
+---
+
+## Etapa 5 — Player na ROM (lógica)
+
+### 5.1 Máquina de estados
+```
+STOPPED → LOADING → PLAYING ⇄ PAUSED → (fim) → NEXT / REPEAT / STOPPED
+```
+Variáveis em WRAM: `cur_track`, `state`, `elapsed_frames`, `vol`, `shuffle`, `repeat`, `seed`.
+
+### 5.2 Motor de streaming contínuo
+- Laço principal: enquanto `escrita − leitura < ALVO` → copiar 1 bloco da ROM para a ARAM (usa `send_block` da 1.6).
+- Troca de banco da ROM a cada 7280 blocos (`65536/9`); manter ponteiro de 24 bits e `inc` com *wrap* de banco.
+- Fim da faixa: escrever um bloco `END` (sem laço) no anel; o SPC700 sinaliza o fim pela porta; o 65816 passa à próxima faixa **sem silêncio** (a próxima faixa continua a escrever no anel atrás da anterior, e o pitch muda no ponto exato).
+- Mudança de pitch entre faixas: o 65816 pede ao SPC700 para mudar o pitch ao passar pelo bloco de fronteira (marcador no anel).
+
+### 5.3 Controles
+- **Play/Pause:** *pause* = `KOFF`, guardar o bloco atual; *play* = fazer **seek** para esse tempo (um só caminho de código).
+- **Seek:** `bloco = round(t × taxa/16)` arredondado para baixo ao **keyframe** anterior, esvaziar o anel, reiniciar o fluxo naquele bloco, `KON`.
+- **Volume:** escreve `MVOLL/R` (`$0C/$1C`) em degraus; o volume do usuário não altera o ganho do arquivo.
+- **Stop:** `KOFF` + voltar ao bloco 0.
+
+### 5.4 Playlist
+- Estrutura: lista de índices na ordem da ROM + ordem de reprodução (embaralhada por LCG com semente fixa gerada no gerador, para ser reprodutível).
+- Modos: `repeat off / uma / todas`, `shuffle`.
+- Entrada: D-pad ↑/↓ navega, A toca, B pausa/retoma, L/R faixa anterior/próxima, X/Y volume, Start para parar, Select alterna modos.
+
+```asm
+; navegar na playlist (X = cursor)
+    lda joy_new : bit #JOY_DOWN : beq :+   ; botão recém-pressionado
+    inc cursor : lda cursor : cmp track_count : bcc :+
+    stz cursor
+:
+```
+
+### 5.5 Sincronismo do espectro e do relógio
+- O relógio vem do **tempo estimado pelo SPC700** (blocos lidos ÷ taxa), não do contador de quadros. Assim pause e seek ficam corretos.
+- Índice do espectro = `tempo × 30`; os 8 bytes do quadro vão a uma tabela de alturas em WRAM e depois a sprites/tiles no V-blank.
+
+### 5.6 Casos de borda
+- Playlist vazia, faixa de 1 s, última faixa com *repeat off* (para e mostra "STOP").
+- Seek além do fim, pause durante a troca de faixa, volume 0.
+
+**Pronto quando:** tocar a playlist inteira com *next*, *prev*, *seek* e *pause* em um teste headless (script de joypad do Mesen2) sem estalo e sem desvio de tempo > 1 s em 10 min.
+
+---
+
+## Etapa 6 — Visual Winamp
+
+### 6.1 Layout (tela 256×224, Modo 1)
+```
+┌──────────────────────────────────────────┐
+│ ▓ SNESAMP ▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓ _ □ x │  barra de título (gradiente por HDMA)
+├──────────────┬───────────────────────────┤
+│ 02:31        │ ▁▃▅▇█▇▅▃▂▁▂▄▆█▆▃▂         │  tempo + 16 barras de espectro
+│ ♪ Artista - Título (rolando)  16 kHz     │  marquee + taxa
+│ ═══════●══════════   [vol ▮▮▮▯▯]         │  seek + volume
+│ ⏮  ▶  ⏸  ⏹  ⏭      [SHUF] [REP]         │  botões
+├──────────────────────────────────────────┤
+│ 1. Faixa um              03:12           │
+│►2. Faixa dois            04:01           │  playlist (8 linhas, rolagem)
+│ 3. Faixa três            02:58           │
+└──────────────────────────────────────────┘
+```
+
+### 6.2 Camadas
+- **BG1** (4 bpp): moldura/skin estáticos. **BG2** (2 bpp): fundo/telas. **BG3** (2 bpp): textos.
+- **Sprites:** barras do espectro (16 colunas), cursor da playlist, botões pressionados.
+- Paleta estilo Winamp clássico (cinza metálico, verde `#00FF00` no espectro, laranja no tempo).
+
+### 6.3 Fonte e texto
+- Fonte 8×8 com ASCII e Latin-1 útil (á é í ó ú ã õ ç), gerada por script a partir de uma fonte livre.
+- Conjunto fixo: o gerador JS converte `string → Uint8Array` na codificação da fonte. Caracteres fora do conjunto viram `?`.
+- Marquee: rolagem de 1 px por quadro do BG3 (`BG3HOFS`) para títulos longos.
+
+### 6.4 Orçamento de V-blank
+- Todas as atualizações de VRAM por **DMA no NMI**, em lote:
+  - espectro (16 sprites/OAM, 128 B de OAM no máximo),
+  - relógio (4 tiles),
+  - cursor/playlist só quando muda.
+- Se estourar o V-blank, mover parte da cópia para o próximo quadro. Medir com a skill `snes-otimizacao` (escritas fora do V-blank).
+
+### 6.5 Efeitos opcionais
+- HDMA no gradiente da barra de título e no fundo.
+- Animação de botão ao pressionar. Opção de mouse SNES (porta 1) como extra.
+
+### 6.6 Geração dos gráficos
+- Script único (Python ou Node) converte `skin.png` e `font.png` em tiles 2/4 bpp + tilemaps + paleta, produzindo `.inc` para o ca65. Build reprodutível.
+
+**Pronto quando:** capturas de tela do Mesen2 headless mostram a UI completa tocando música, sem tearing, texto legível, espectro em sincronia.
+
+---
+
+## Etapa 7 — ExHiROM 8 MB
+
+### 7.1 Cabeçalho
+- `$FFD5 = $25` (ExHiROM; `$35` seria com FastROM), `$FFD7 = $0D` (2^13 KB = 8 MB).
+- No arquivo, **o cabeçalho de uma ROM ExHiROM fica em `0x40FFC0`** (a segunda metade é mapeada em `$40-$7D`; o `$00:FFC0` espelha `$40:FFC0`) [A VALIDAR no Mesen2].
+
+### 7.2 Mapa de endereços
+| Região do arquivo | Endereço CPU | Observação |
+|---|---|---|
+| `0x000000–0x3FFFFF` | `$C0:0000–$FF:FFFF` | primeiros 4 MB |
+| `0x400000–0x7DFFFF` | `$40:0000–$7D:FFFF` | segundos 4 MB (até o banco `$7D`) |
+| `0x7E0000–0x7FFFFF` | **inacessível linear** (`$7E`/`$7F` = WRAM) | não usar para dados |
+
+→ **Orçamento utilizável ≈ 7,875 MB**, não 8. O medidor do site usa esse valor [GERAL, A VALIDAR].
+
+```js
+function cpuAddr(off, size) {
+  if (size === 0x400000) return 0xC00000 + off;            // HiROM 4 MB
+  return off < 0x400000 ? 0xC00000 + off : off;            // ExHiROM
+}
+function usableEnd(size) { return size === 0x400000 ? size : 0x7E0000; }
+```
+
+### 7.3 Template ExHiROM
+- `cfg/exhirom8.cfg`: o **código, o cabeçalho e os vetores ficam no banco `$40`** (arquivo `0x400000`), por causa do vetor de reset em `$00:FFFC` (espelho de `$40:FFFC`).
+- Dados de áudio começam em `$C1` e seguem; ao fim de `$FF`, continuam em `$41…$7D`.
+- O manifesto traz `headerOffset: 0x40FFC0`, `codeBankOffset: 0x400000`.
+
+### 7.4 Mudanças no player
+- O ponteiro de 24 bits precisa **saltar de `$FF:FFFF` para `$41:0000`** ao ler uma faixa longa. Tratar no `inc` do ponteiro de ROM (5.2) com uma tabela de "próximo banco".
+- Um teste especial: faixa que atravessa o fim de `$FF`.
+
+### 7.5 Compatibilidade
+- Emuladores (Mesen2, bsnes): suportam [A VALIDAR neste projeto].
+- Flashcarts: **varia**. O site mostra: *"8 MB: ExHiROM — emulador e flashcarts com suporte a ExHiROM"*.
+- Opção no site para "4 MB (compatível com tudo)" sempre visível.
+
+### 7.6 Testes
+- ROM de 8 MB com 3 faixas (uma delas atravessando `$FF→$41`): toca inteira, checksum válido, Mesen2 detecta como ExHiROM.
+- Seek para uma posição depois da fronteira.
+
+**Pronto quando:** 8 MB passa nos mesmos testes de 4 MB, mais o teste de fronteira.
+
+---
+
+## Etapa 8 — Qualidade de áudio (decidida pelo ouvido)
+
+### 8.1 Validadores automáticos (triagem, não veredito)
+- `validar_brr.py` e `dsp_model.py check` em **todas** as faixas dos fixtures (0 estouros da gaussiana, pico limitado, laço alinhado).
+- No JS: limite de pico antes do BRR e *soft limiter* de antevisão.
+
+### 8.2 Página A/B
+- Gerar com `escolha_ab.py` uma página com: original, 8 kHz, 11 kHz, 16 kHz, 32 kHz, com e sem pré-ênfase.
+- O usuário ouve e decide: **taxas padrão, intensidade da pré-ênfase, faixa mínima aceitável**. Registrar a decisão no plano.
+
+### 8.3 Volume
+- Alvo: igualdade medida + ~3 dB perceptivos (`loudness.py ganho --percepcao 3`), sem clipe duro.
+- Com faixas de volumes diferentes, **normalizar por LUFS** entre elas (opção no site).
+
+### 8.4 Laço e fim de faixa
+- Faixas sem fade: padding de zeros no fim, pequeno *fade-out* opcional (50 ms) para evitar estalo.
+
+**Pronto quando:** o usuário aprovou os padrões de taxa e pré-ênfase depois de ouvir.
+
+---
+
+## Etapa 9 — Testes e validação
+
+### 9.1 Pirâmide
+| Nível | O que | Onde |
+|---|---|---|
+| Unidade | BRR JS, FIR, alocador, checksum, parser ID3, auto-ajuste | Node |
+| Integração | gerar ROM → Mesen2 headless → ler WRAM/DSP | `tools/run_mesen.sh` |
+| Áudio | captura do DSP == simulação do BRR | `dsp_trace_diff.py` |
+| Interface | capturas de tela de estados (parado, tocando, pausado, playlist longa) | Mesen2 headless |
+| Longo | 30 min tocando, sem subfluxo | Mesen2 headless |
+
+### 9.2 Casos obrigatórios
+- 1 faixa curta (5 s), 1 faixa muito longa (20 min, 8 kHz), 30 faixas, faixa de silêncio, faixa só com grave.
+- Seek em 0 %, 50 %, 99 %. Pause por 10 s. Troca de faixa rápida (20 *next* seguidos).
+- ROM 4 MB cheia (99 %), ROM 8 MB com fronteira `$FF→$41`.
+- Região: confirmar se o relógio do player bate com o tempo real de áudio (PAL fica fora do escopo; o cabeçalho declara NTSC).
+
+### 9.3 O que declarar no relatório final
+- **VALIDADO:** o que passou no Mesen2 (com versão).
+- **NÃO VALIDADO:** console real, flashcarts, ExHiROM em flashcarts, bsnes (se não testado).
+- Nada de "funciona" sem dizer onde foi testado.
+
+---
+
+## Etapa 10 — Empacotamento e entrega
+
+### 10.1 Site
+- Build: compilar os templates, gerar `manifest.json`, embutir em base64 em `web/templates/` (script `tools/embed_templates.mjs`).
+- Estático, sem servidor: abre por `file://` ou hospedagem simples. Sem *cookies*, sem rede.
+- *Service worker* opcional para uso offline.
+
+### 10.2 Conteúdo legal
+- Os templates **não contêm música nem jogos**. Só o player e a fonte, ambos de autoria própria ou com licença livre.
+- Aviso na página: o gerador roda localmente; o usuário é responsável pelos arquivos que envia.
+- Não publicar ROMs geradas com música do usuário.
+
+### 10.3 Documentação
+- `README`: como usar, limites (taxa × tempo), compatibilidade (4 MB × 8 MB), controles do joypad.
+- Tabela "quantos minutos cabem" já gerada por `fit.js`.
+
+### 10.4 CI local
+- `make test` roda: unidade → build dos templates → ROM de exemplo → Mesen2 headless → comparação de áudio.
+
+---
+
+## Etapa 11 — Extras (só depois do núcleo estável)
+
+| Extra | Observação |
+|---|---|
+| Estéreo (2 vozes L/R) | Dobra ROM e CPU; a taxa máxima cabível cai pela metade. Seletor "mono/estéreo" no site. |
+| FastROM (`$35`) | Pouco ganho num player; só se a UI precisar de CPU. |
+| Mouse SNES | Clique nos botões e na barra de seek. |
+| Modos de visualização | Barras / osciloscópio / VU, alternados por botão. |
+| Salvar configuração (SRAM) | Volume, modo repeat/shuffle, última faixa. Exige bateria no flashcart. |
+| Modo **MSU-1** | PCM 44,1 kHz estéreo sem BRR; só emuladores e FXPAK. Qualidade bem maior, compatibilidade bem menor. É um produto separado, não uma opção desta ROM. |
+| Importar playlist (M3U) | Ordem das faixas por arquivo de texto. |
+
+---
+
+## Riscos e mitigação
+
+| Risco | Prob. | Impacto | Mitigação |
+|---|---|---|---|
+| Streaming a 32 kHz não cabe na CPU junto com a UI | média | alto | Etapa 1 mede isso primeiro. Plano B: HDMA (1.7) ou limitar a 22 kHz. |
+| Bugs de streaming conhecidos (HDMA, timeout, anel) | média | alto | Aplicar as correções da lista da skill desde o primeiro código. |
+| Encoder BRR do JS divergir do Python | média | médio | Teste byte a byte (4.10). |
+| ExHiROM não aceito por algum emulador ou flashcart | média | médio | Opção 4 MB sempre disponível, aviso no site. |
+| Seek e pause com estalo | média | médio | Keyframes (D6) e teste dedicado. |
+| Som "abafado" em taxas baixas | alta | médio | Pré-ênfase, A/B e expectativa clara no site. |
+| V-blank estourando com espectro + playlist | média | médio | Atualizações em lote, medição, divisão em quadros. |
+| Tempo de codificação longo no navegador | média | baixo | Worker pool, barra de progresso, cancelamento. |
+| Geração de ROM de 8 MB e memória do navegador | baixa | baixo | Processar faixa a faixa, liberar PCM após o BRR. |
+
+---
+
+## Ordem de execução e marcos
+
+| Marco | Etapas | Entrega verificável |
+|---|---|---|
+| M1 — "toca" | 1 | ROM mínima toca 60 s a 32 kHz, captura == simulação |
+| M2 — "gera" | 2, 3, 4 | Site gera ROM 4 MB com N faixas, toca sem UI |
+| M3 — "é um player" | 5 | Playlist, pause, seek e volume funcionando |
+| M4 — "é um Winamp" | 6 | UI completa com espectro e marquee |
+| M5 — "8 MB" | 7 | ExHiROM validado no Mesen2 |
+| M6 — "bom de ouvir" | 8 | Padrões de qualidade aprovados pelo ouvido |
+| M7 — "entregável" | 9, 10 | Relatório VALIDADO / NÃO VALIDADO, site empacotado |
+
+A etapa 1 decide a viabilidade. Cada marco termina com um teste automático e uma entrada neste arquivo dizendo o que foi medido.
