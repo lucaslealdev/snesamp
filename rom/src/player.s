@@ -1213,9 +1213,9 @@ next_mode:
     and #$00FF
     tax
     sep #$20
-    lda rep_tbl,x
+    lda f:rep_tbl,x
     sta repeat
-    lda shuf_tbl,x
+    lda f:shuf_tbl,x
     sta shuffle
     cmp t0
     beq @fim                    ; so refaz a ordem se o aleatorio mudou

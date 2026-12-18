@@ -128,7 +128,7 @@ def screen_lines(tracks):
     """Texto do BG3 logo depois de ligar (parado, cursor na faixa 0, volume 12, modo OFF), como o 65816 desenha (ui.s)."""
     clean = lambda t: "".join(c if 32 <= ord(c) < 127 else "?" for c in t)
     mmss = lambda s: f"{s // 60:02d}:{s % 60:02d}"
-    L = {0: " SNESAMP", 14: (" " * 12 + "VOL").ljust(25) + "12"}
+    L = {1: " SNESAMP", 14: (" " * 12 + "VOL").ljust(25) + "12"}
     if not tracks:
         L[5] = "   NO TRACKS IN THIS ROM"
         return L

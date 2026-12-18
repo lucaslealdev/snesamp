@@ -541,7 +541,7 @@ gfx_icon:                       ; icone de estado em (1, 4)
     and #$00FF
     tax
     sep #$20
-    lda st_tile,x
+    lda f:st_tile,x
     ldx #(4 * 64 + 1 * 2)
     jmp put_tile
 
@@ -589,7 +589,7 @@ gfx_buttons:                    ; 5 botoes de 2x2 tiles em (1 + 2b, 14)
     and #$00FF
     tax
     sep #$20
-    lda btn_tile,x
+    lda f:btn_tile,x
     sta u_t                     ; 1o tile do botao (4 seguidos: TL, TR, BL, BR)
     lda u_i
     asl
@@ -883,7 +883,7 @@ ui_init:
     stz last_sp+1
     lda #ATTR_WHITE
     sta u_attr
-    TXTPOS 0, 1
+    TXTPOS 1, 1                 ; linha 1: a linha 0 cai no overscan (cortada no Mesen e em TVs)
     PUTLIT s_snesamp
     lda #$FF
     sta sig

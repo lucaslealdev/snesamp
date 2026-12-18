@@ -26,9 +26,10 @@ reset:
     cpx #$1E00
     bne @clr
     sep #$20
-    lda #$00
+    lda #$80
     pha
-    plb                         ; DBR = 0 (registradores); dados da ROM por enderecamento longo
+    plb                         ; DBR = $80: registradores e WRAM baixa visiveis e $8000-FFFF = banco $C0 (rapido)
+                                ; tanto no HiROM quanto no ExHiROM (no ExHiROM o banco $00:8000+ e o $40, nao o $C0)
     stz NMITIMEN
     lda #$01
     sta MEMSEL                  ; FastROM

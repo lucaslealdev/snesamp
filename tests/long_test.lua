@@ -1,10 +1,9 @@
--- Deriva do relogio: 10 min de repeat all em build/play.sfc (20 s + 5 s + 5 s, pitches $0800/$0400/$1000), 36000 quadros.
+-- Deriva do relogio: repeat all por FRAMES quadros (padrao 36000 = 10 min) em qualquer ROM gerada; as duracoes vem da tabela.
 -- Cada troca de faixa deve ocorrer com o relogio na duracao da faixa (+-1 s); o tempo acumulado do player deve bater com o tempo
 -- emulado (quadros / 60,0988) em +-1 s no fim. Sem subfluxo, sem erros.
 local OUT = os.getenv("OUT") or "."
 local FRAMES = tonumber(os.getenv("FRAMES") or "36000")
 local FPS = 60.0988
-local DUR = { [0] = 20, 5, 5 }
 local L = {}
 for line in io.lines(os.getenv("LABELS") or "build/labels.txt") do
   local a, n = line:match("al (%x+) %.([%w_]+)")
@@ -12,6 +11,17 @@ for line in io.lines(os.getenv("LABELS") or "build/labels.txt") do
 end
 local function r8(n, i) local a = L[n]; if a < 0x2000 then a = 0x7E0000 + a end; return emu.read(a + (i or 0), emu.memType.snesMemory) end
 local function r16(n) return r8(n) + 256 * r8(n, 1) end
+-- duracoes reais das faixas (blocos / blocos por segundo), lidas da tabela da ROM: o player troca de faixa pelos blocos
+local DUR = {}
+for i = 0, emu.read(0xC0DFF5, emu.memType.snesMemory) - 1 do
+  local rec = 0xC0E000 + i * 24
+  local rd = function(o) return emu.read(rec + o, emu.memType.snesMemory) end
+  local n = rd(3) + 256 * rd(4) + 65536 * rd(5)
+  local pitch = rd(6) + 256 * rd(7)
+  if pitch == 0 or pitch == 0xFFFF then break end
+  DUR[i] = n / (pitch * 125 / 256)
+end
+local FRAMES_START = tonumber(os.getenv("START_DELAY") or "0")
 local f = io.open(OUT .. "/long_test.txt", "w")
 local frame, fails = 0, 0
 local function check(c, m) if not c then fails = fails + 1 end; f:write((c and "ok    " or "ERRADO") .. string.format(" [q%d] ", frame) .. m .. "\n"); f:flush() end
@@ -28,9 +38,9 @@ emu.addEventCallback(function()
   if st == 1 then
     if not start_q then start_q = frame; prev_idx = idx end
     if idx ~= prev_idx then
-      local err = prev_el - DUR[prev_idx]
+      local err = prev_el - math.floor(DUR[prev_idx])
       worst = math.max(worst, math.abs(err)); changes = changes + 1
-      if math.abs(err) > 1 then check(false, string.format("troca %d->%d com relogio em %d s (esperado %d)", prev_idx, idx, prev_el, DUR[prev_idx])) end
+      if math.abs(err) > 1 then check(false, string.format("troca %d->%d com relogio em %d s (esperado %.1f)", prev_idx, idx, prev_el, DUR[prev_idx])) end
       total = total + DUR[prev_idx]
       prev_idx = idx
     end

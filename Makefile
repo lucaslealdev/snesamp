@@ -23,6 +23,7 @@ play: all tests/fixtures/musica30s.wav
 	ffmpeg -v error -y -ss 20 -t 5 -i tests/fixtures/musica30s.wav -ac 1 -ar 32000 $(B)/play/b.wav
 	ffmpeg -v error -y -ss 25 -t 5 -i tests/fixtures/musica30s.wav -ac 1 -ar 32000 "$(B)/play/c - faixa com um titulo bem comprido.wav"
 	node tools/make_rom.mjs $(B)/play.sfc $(B)/play/a.wav $(B)/play/b.wav "$(B)/play/c - faixa com um titulo bem comprido.wav" --pitches 0x800,0x400,0x1000
+	node tools/make_rom.mjs $(B)/play8.sfc $(B)/play/a.wav $(B)/play/b.wav "$(B)/play/c - faixa com um titulo bem comprido.wav" --pitches 0x800,0x400,0x1000 --size 8
 
 # ROM de casos de borda: faixas de 0,3 s (varias fronteiras pendentes na fila), uma marcada "pular"
 edge: all tests/fixtures/musica30s.wav
@@ -79,7 +80,8 @@ test: demo play edge ex8
 	SHUF_EXPECT=$$(python3 tools/shuffle_ref.py 3 0xACE1 0) SHUF_EXPECT2=$$(python3 tools/shuffle_ref.py 3 0xACE1 2) tools/run_mesen.sh $(B)/play.sfc $(B)/play/out tests/player_test.lua
 	tools/run_mesen.sh $(B)/play.sfc $(B)/play/out tests/underrun_test.lua
 	tools/run_mesen.sh $(B)/edge.sfc $(B)/edge/out tests/edge_test.lua
-	tools/run_mesen.sh $(B)/play.sfc $(B)/play/out tests/ui_test.lua
+	T_BTN_PREV=$$(grep T_BTN_PREV $(B)/skin.inc | cut -d' ' -f3) T_ST_STOP=$$(grep T_ST_STOP $(B)/skin.inc | cut -d' ' -f3) tools/run_mesen.sh $(B)/play.sfc $(B)/play/out tests/ui_test.lua
+	T_BTN_PREV=$$(grep T_BTN_PREV $(B)/skin.inc | cut -d' ' -f3) T_ST_STOP=$$(grep T_ST_STOP $(B)/skin.inc | cut -d' ' -f3) LABELS=$(CURDIR)/$(B)/labels8.txt tools/run_mesen.sh $(B)/play8.sfc $(B)/play/out8 tests/ui_test.lua
 	LABELS=$(CURDIR)/$(B)/labels8.txt EXPECTED=tests/expected_empty.txt tools/run_mesen.sh $(B)/exhirom8.sfc $(B)/out tests/screen_test.lua
 	$(MAKE) test-ex8
 
@@ -93,6 +95,23 @@ test-ex8: ex8
 	LABELS=$(CURDIR)/$(B)/labels8.txt tools/run_mesen.sh $(B)/ex8/ex8.sfc $(B)/ex8/out tests/exhirom_test.lua
 	python3 tools/check_ring.py $(B)/ex8/out/aram_cruzou.bin $(B)/ex8/t2.brr
 	python3 tools/check_ring.py $(B)/ex8/out/aram_seek.bin $(B)/ex8/t2.brr
+
+# Etapa 9: casos obrigatorios (20 min a 8 kHz em 8 MB, silencio, grave, 30 faixas, ROM de 4 MB cheia, 30 min tocando)
+stress-roms: all
+	mkdir -p $(B)/st
+	cd $(B)/st && ffmpeg -v error -y -stream_loop 39 -i ../../tests/fixtures/musica30s.wav -t 1200 -ac 1 -ar 32000 "longa 20 min.wav"
+	cd $(B)/st && ffmpeg -v error -y -t 5 -i ../../tests/fixtures/musica30s.wav "curta 5 s.wav"
+	cd $(B)/st && python3 ../../tools/make_stress_wavs.py
+	node tools/make_rom.mjs $(B)/st/big8.sfc "$(B)/st/longa 20 min.wav" $(B)/st/silencio.wav "$(B)/st/so grave 40 Hz.wav" "$(B)/st/curta 5 s.wav" --size 8
+	node tools/make_rom.mjs $(B)/st/many30.sfc $(B)/st/m*.wav
+	node tools/make_rom.mjs $(B)/st/full4.sfc digitando.mp3 tests/fixtures/musica30s.wav
+test-stress: stress-roms
+	LABELS=$(CURDIR)/$(B)/labels8.txt tools/run_mesen.sh $(B)/st/big8.sfc $(B)/st/out tests/stress_test.lua
+	tools/run_mesen.sh $(B)/st/many30.sfc $(B)/st/out tests/many_test.lua
+	tools/run_mesen.sh $(B)/st/full4.sfc $(B)/st/out tests/fullrom_test.lua
+# 30 min tocando em modo ALL na ROM de 8 MB (110000 quadros; ~20 min de tempo real)
+test-30min: stress-roms
+	LABELS=$(CURDIR)/$(B)/labels8.txt FRAMES=110000 TIMEOUT=3000 tools/run_mesen.sh $(B)/st/big8.sfc $(B)/st/long_out tests/long_test.lua
 
 # 10 min de emulacao (36000 quadros): deriva do relogio, trocas de faixa, sem subfluxo
 test-long: play
@@ -111,4 +130,4 @@ site:
 
 clean:
 	rm -rf $(B)
-.PHONY: all clean test test-long test-perf ex8 test-ex8 demo play edge site
+.PHONY: all clean test test-long test-perf ex8 test-ex8 stress-roms test-stress test-30min demo play edge site

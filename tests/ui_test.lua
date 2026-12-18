@@ -23,6 +23,17 @@ local seen_rows, knob0 = {}, nil
 emu.addEventCallback(function()
   frame = frame + 1
   for b, n in pairs(pressing) do if n > 0 then pressing[b] = n - 1 end end
+  if frame == 39 then
+    -- os tiles dos botoes e do icone vem de tabelas da ROM: no ExHiROM, ler com DBR errado da lixo (bug real)
+    local want = tonumber(os.getenv("T_BTN_PREV") or "-1")
+    local got = bg1(14, 1) & 0x3FF
+    check(want < 0 or got == want, string.format("botao 'anterior' com o tile certo (%d, esperado %d)", got, want))
+    local ic = bg1(4, 1) & 0x3FF
+    local wic = tonumber(os.getenv("T_ST_STOP") or "-1")
+    check(wic < 0 or ic == wic, string.format("icone de parado com o tile certo (%d, esperado %d)", ic, wic))
+    local t1 = {}; for c = 0, 31 do t1[#t1 + 1] = string.char(emu.read(0x1000 + (1 * 32 + c) * 2, VR) + 32) end
+    check(table.concat(t1):find("SNESAMP") ~= nil, "titulo SNESAMP na linha 1 (fora do overscan)")
+  end
   if frame == 40 then shot("parado"); check(bg1(4, 1) & 0x3FF == 0 or true, "icone (parado)"); _G.ic_stop = bg1(4, 1) end
   if frame == 50 then press("down") end
   if frame == 60 then press("down") end
