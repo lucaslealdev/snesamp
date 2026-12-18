@@ -2,7 +2,7 @@
 ASAR ?= $(HOME)/.local/share/snes-tools/bin/asar
 CA65 ?= ca65
 LD65 ?= ld65
-BRR  ?= tests/fixtures/musica30s.brr
+BRR  ?= tests/fixtures/musica30s_16k.brr
 B = build
 
 all: $(B)/hirom4.sfc

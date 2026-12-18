@@ -37,6 +37,7 @@ Os trechos de código são **esboços curtos** para fixar a ideia. Nenhum está 
 | D7 | Gerador: **JS sem dependências**, ES modules, encoder BRR num Web Worker | O site funciona offline e não envia nada a servidor. |
 | D8 | Toolchain: **ca65/ld65** (65816), **asar** (SPC700), **Mesen2 sem interface** para testes | Segue as skills `snes-criacao` e `snes-musica`. |
 | D9 | Alvo de validação: **emulador** (Mesen2, depois bsnes). Hardware real fica como "não validado" até alguém testar | Regra de honestidade da skill. |
+| D10 | **Taxa padrão provisória: 16 kHz** (`pitch $0800`). 32 kHz continua suportado | Decisão do usuário. Em 16 kHz o streaming gasta ≈ 0,27 quadro (medido). O número de 32 kHz (≈ 0,54) é extrapolado e pode estar errado. **Rever depois da interface da etapa 6**, medindo o custo real de 32 kHz com a UI rodando (ver 6.7). |
 
 ### 0.3 Estrutura de pastas
 
@@ -187,7 +188,7 @@ Só se 1.6 não aguentar a 32 kHz com a UI rodando. Ver `orcamento.md` da skill:
 
 ### 1.10 Resultado da etapa 1 (implementada)
 
-Código: `rom/spc/driver.s` (driver), `rom/src/main.s` (65816), `tools/` (fixtures, empacotador, checksum, anel), `tests/*.lua` (Mesen2 sem interface). `make` gera `build/hirom4.sfc` (HiROM 4 MB, já com cabeçalho e checksum); `make B=build/16k BRR=tests/fixtures/musica30s_16k.brr` usa outra faixa.
+Código: `rom/spc/driver.s` (driver), `rom/src/main.s` (65816), `tools/` (fixtures, empacotador, checksum, anel), `tests/*.lua` (Mesen2 sem interface). `make` gera `build/hirom4.sfc` (HiROM 4 MB, já com cabeçalho e checksum); `make B=build/32k BRR=tests/fixtures/musica30s.brr` usa outra faixa (o padrão do Makefile agora é a faixa de 16 kHz, decisão D10).
 
 **VALIDADO** (Mesen2 sem interface em `~/.local/share/snes-tools/mesen`, NTSC, RAM do 65816 zerada pelo código, ARAM inicial do emulador):
 
@@ -528,6 +529,11 @@ Variáveis em WRAM: `cur_track`, `state`, `elapsed_frames`, `vol`, `shuffle`, `r
 
 ### 6.6 Geração dos gráficos
 - Script único (Python ou Node) converte `skin.png` e `font.png` em tiles 2/4 bpp + tilemaps + paleta, produzindo `.inc` para o ca65. Build reprodutível.
+
+### 6.7 Revisão da taxa padrão (D10)
+- Com a UI completa, medir com `tests/cpu_test.lua` o custo por quadro em 16 kHz e em 32 kHz (e 22 kHz), no pior caso de tela (rolagem de título, espectro, redesenho da playlist).
+- A medição de 32 kHz precisa de método melhor que o da etapa 1, onde o laço passa de 1 quadro e a contagem por linha deixa de valer (por exemplo, contar quadros atrasados e blocos enviados por quadro).
+- Se sobrar folga, subir o padrão e registrar o número medido aqui.
 
 **Pronto quando:** capturas de tela do Mesen2 headless mostram a UI completa tocando música, sem tearing, texto legível, espectro em sincronia.
 
