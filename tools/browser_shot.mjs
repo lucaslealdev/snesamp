@@ -56,6 +56,9 @@ try {
   await ev("document.querySelector('#list li button[aria-label^=Remover]').click()");
   await sleep(120);
   await shot("6-removida-desfazer");
+  await sleep(500);
+  console.log("apos remover: download aria-disabled =", await ev("document.querySelector('#download').getAttribute('aria-disabled')"), "| log:", await ev("document.querySelector('#log').textContent"));
+  await shot("7-apos-remover");
   // estilo: user-select e cursores dos clicaveis
   console.log(await ev(`JSON.stringify(['button','a.btn','label.drop','select'].map(s => { const e = document.querySelector(s); const c = getComputedStyle(e); return [s, c.userSelect, c.cursor]; }))`));
   console.log("download desabilitado inicialmente e display do #download:", await ev("getComputedStyle(document.querySelector('#download')).display"));

@@ -2,6 +2,9 @@
 -- Roteiro por quadro; cada passo aperta botoes e/ou confere variaveis do 65816 e o estado do DSP.
 -- Env: OUT, LABELS. Saida: $OUT/player_test.txt
 local OUT = os.getenv("OUT") or "."
+local TDIR = (debug.getinfo(1, "S").source or ""):match("^@(.*[/\\])") or "tests/"
+local PPU = dofile(TDIR .. "ppu_audit.lua")
+PPU.inicia({ simbolos = os.getenv("LABELS") or "build/labels.txt" })
 local L = {}
 for line in io.lines(os.getenv("LABELS") or "build/labels.txt") do
   local a, n = line:match("al (%x+) %.([%w_]+)")
@@ -157,6 +160,7 @@ emu.addEventCallback(function()
   end
   for _, s in ipairs(steps) do if s.q == frame then local ok, e = pcall(s.fn); if not ok then check(false, "erro no passo: " .. tostring(e)) end end end
   if frame >= total then
+    local txt, e, n = PPU.relatorio(); log(txt); check(e == 0, "escritas no PPU fora da janela permitida: " .. e .. " de " .. n)
     check(silent_frames == 0, "nenhum quadro mudo durante PLAY (fronteiras e seeks incluidos): " .. silent_frames)
     log(fails == 0 and "PASSOU" or ("FALHOU: " .. fails .. " verificacoes"))
     f:close(); emu.stop(fails == 0 and 0 or 1)

@@ -104,19 +104,23 @@ def read_tracks(rom, m):
     return out
 
 def screen_lines(tracks):
-    """Texto esperado na tela logo depois de ligar (parado, cursor na faixa 0, volume 12, modo OFF), como o 65816 desenha (ui.s)."""
+    """Texto do BG3 logo depois de ligar (parado, cursor na faixa 0, volume 12, modo OFF), como o 65816 desenha (ui.s)."""
     clean = lambda t: "".join(c if 32 <= ord(c) < 127 else "?" for c in t)
-    lines = {1: (" SNESAMP").ljust(25) + "VOL 12"}
+    mmss = lambda s: f"{s // 60:02d}:{s % 60:02d}"
+    L = {0: " SNESAMP", 14: (" " * 12 + "VOL").ljust(25) + "12"}
     if not tracks:
-        lines[2] = " NO TRACKS IN THIS ROM"
-        return lines
+        L[5] = "   NO TRACKS IN THIS ROM"
+        return L
     t0 = tracks[0]
-    lines[2] = f" STOP  {1:02d} {clean(t0['title'])[:22]}"
-    lines[3] = (f" 00:00 / {t0['duration_s'] // 60:02d}:{t0['duration_s'] % 60:02d}").ljust(18) + "MODE:OFF"
-    for i, t in enumerate(tracks[:20]):
-        ttl = clean(t["title"])[:21]
-        lines[5 + i] = f"{'>' if i == 0 else ' '} {i + 1:02d} {ttl:<21} {t['duration_s'] // 60:02d}:{t['duration_s'] % 60:02d}"
-    return lines
+    L[4] = "   00:00"
+    L[5] = "   / " + mmss(t0["duration_s"])
+    L[6] = f"   {t0['pitch'] // 128} kHz"
+    L[7] = f"   TRK 01/{len(tracks):02d}"
+    L[8] = "   MODE:OFF"
+    L[10] = "  " + clean(t0["title"])[:28]
+    for i, t in enumerate(tracks[:10]):
+        L[17 + i] = f"  {'>' if i == 0 else ' '} {i + 1:02d} {clean(t['title'])[:17]:<17} {mmss(t['duration_s'])}"
+    return L
 
 if __name__ == "__main__":
     tpl, man, trk, out = sys.argv[1:5]

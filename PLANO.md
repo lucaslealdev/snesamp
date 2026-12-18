@@ -648,6 +648,43 @@ Código: `rom/src/player.s` (fluxo, playlist, controles, relógio, espectro), `r
 
 ---
 
+### 6.8 Resultado da etapa 6 (implementada)
+
+Código: `tools/gen_gfx.py` (gera moldura, tiles, paletas e tabelas no build; também `build/skin_preview.png`), `rom/src/ui.s` (interface inteira), `rom/src/ppu.s` (carga e envio por DMA no V-blank). Testes: `tests/ui_test.lua` (estados visuais, letreiro e auditoria do PPU), `tests/cpu_test.lua`, `tests/full_test.lua`, `make test-perf`.
+
+**Layout final** (256×224, modo 1, BG3 na frente):
+- BG2 (4 bpp), estático: moldura metálica com chanfros, barra de título em degradê de 14 tons (paleta própria; o HDMA foi descartado, ver abaixo), painel do display, canaleta da busca, base dos botões, canaleta do volume e painel da playlist. São 35 tiles sem repetição.
+- BG1 (4 bpp), dinâmico: ícone de estado (▶/❚❚/■), **espectro de 16 barras × 7 tiles** com cor por linha (verde, amarelo, laranja, vermelho) e queda suave de 3 px por atualização, barra de busca preenchida até o marcador, volume em 8 tiles e 5 botões de transporte 16×16. O botão apertado fica realçado por 8 quadros, com a paleta de chanfro invertido.
+- BG3 (2 bpp, com prioridade): tempo em laranja, duração, taxa, `TRK nn/nn`, modo, título (28 colunas; letreiro de 1 caractere a cada 12 quadros quando é mais longo), `VOL nn` e a playlist com 10 linhas e rolagem que segue o cursor.
+- Sprite 0: marcador da barra de busca.
+- O envio ao VRAM é só do que mudou (bits de `ui_dirty`): texto (1792 B), linhas 3 a 15 do BG1 (832 B) e OAM. Tudo por DMA logo depois do WAI. A auditoria de PPU (`ppu_audit.lua` da skill `snes-criacao`) não acusou nenhuma escrita fora da janela; a última termina na linha 241.
+
+**Revisão de D10 (6.7), medida com a interface completa** (Mesen2, faixa `digitando.mp3`, 1050 quadros, linha em que o laço volta ao WAI):
+
+| taxa | média | p90 | pior quadro | quadros atrasados | subfluxos | folga mínima |
+|---|---|---|---|---|---|---|
+| 16 kHz | 0,37 | 0,40 | 0,49 | 0 | 0 | 980 |
+| 22 kHz | 0,47 | 0,51 | 0,60 | 0 | 0 | 972 |
+| 32 kHz | 0,63 | 0,69 | 0,80 | 0 | 0 | 834 |
+
+32 kHz com a faixa inteira (3:15, 11.712 quadros tocando): 0 subfluxos, 0 quadros atrasados, o relógio chega a 195 de 196 s e o player para no fim. **A extrapolação da etapa 1 (0,54 só de streaming) estava pessimista**, e 32 kHz cabe com a interface. A folga no pior quadro é de 20 %.
+
+O que tornou isso possível (a primeira versão da interface atrasava metade dos quadros a 16 kHz e dava subfluxo a 32 kHz):
+1. **FastROM** (`$FFD5 = $31`, `MEMSEL = 1`): código e dados a 3,58 MHz. Isso muda o cabeçalho para HiROM+FastROM; flashcarts e emuladores comuns aceitam [A VALIDAR em hardware].
+2. **Espectro por tabela**: `bar_col[h]` traz as 7 palavras de tilemap de cada altura (57 × 14 B), e cada coluna é uma cópia de 7 palavras. Antes eram ~120 linhas, agora ~2.
+3. **Envio de bloco sem sub-rotinas** (macro `HS3` com espera e limite inline).
+4. **Display incremental**: quando só o segundo muda, redesenha uma linha.
+
+O custo restante é quase todo do **handshake com o SPC700**, cerca de 3,6 linhas por bloco (o SPC700 é o gargalo: ~60 ciclos dele por aperto). Para subir a folga ou abrir espaço para estéreo, o próximo passo é o plano B de HDMA (1.7).
+
+**Decisão D10 pendente com o usuário**: a medição permite subir o teto automático de 16 para 22 ou 32 kHz.
+
+**Mudanças em relação ao esboço**: o **gradiente por HDMA na barra de título foi descartado**. Escrever CGRAM por HDMA a cada linha deixava a cor 0 errada na tela inteira (o CGADD volta a apontar para outra entrada entre as escritas). O degradê virou 14 cores fixas da paleta 1. A fonte continua a font8x8 só ASCII; os acentos de 6.3 ficam para quando o gerador converter Latin-1. O mouse e a animação dos botões ao segurar ficaram de fora.
+
+**NÃO VALIDADO**: hardware real (FastROM, tempos de DMA, ARAM e RAM aleatórias); nada foi ouvido nem visto num televisor; a fonte em negrito da font8x8 pode ficar pesada em CRT; a acessibilidade de cores (verde e laranja) não foi revisada.
+
+---
+
 ## Etapa 7 — ExHiROM 8 MB
 
 ### 7.1 Cabeçalho

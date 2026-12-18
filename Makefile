@@ -19,8 +19,8 @@ play: all tests/fixtures/musica30s.wav
 	mkdir -p $(B)/play
 	ffmpeg -v error -y -t 20 -i tests/fixtures/musica30s.wav -ac 1 -ar 32000 $(B)/play/a.wav
 	ffmpeg -v error -y -ss 20 -t 5 -i tests/fixtures/musica30s.wav -ac 1 -ar 32000 $(B)/play/b.wav
-	ffmpeg -v error -y -ss 25 -t 5 -i tests/fixtures/musica30s.wav -ac 1 -ar 32000 $(B)/play/c.wav
-	node tools/make_rom.mjs $(B)/play.sfc $(B)/play/a.wav $(B)/play/b.wav $(B)/play/c.wav --pitches 0x800,0x400,0x1000
+	ffmpeg -v error -y -ss 25 -t 5 -i tests/fixtures/musica30s.wav -ac 1 -ar 32000 "$(B)/play/c - faixa com um titulo bem comprido.wav"
+	node tools/make_rom.mjs $(B)/play.sfc $(B)/play/a.wav $(B)/play/b.wav "$(B)/play/c - faixa com um titulo bem comprido.wav" --pitches 0x800,0x400,0x1000
 
 # ROM de casos de borda: faixas de 0,3 s (varias fronteiras pendentes na fila), uma marcada "pular"
 edge: all tests/fixtures/musica30s.wav
@@ -35,7 +35,7 @@ $(B)/driver.raw: rom/spc/driver.s
 $(B)/driver.bin: $(B)/driver.raw
 	tail -c +769 $< > $@          # $0300: o asar grava desde o endereco 0
 
-$(B)/font.bin $(B)/palette.bin: tools/gen_gfx.py rom/gfx/font8x8_basic.h
+$(B)/font.bin $(B)/cgram.bin $(B)/skin.inc: tools/gen_gfx.py rom/gfx/font8x8_basic.h
 	@mkdir -p $(B)
 	python3 tools/gen_gfx.py $(B)
 
@@ -46,11 +46,11 @@ $(B)/main.o: rom/src/main.s rom/src/hw.inc
 $(B)/player.o: rom/src/player.s rom/src/hw.inc $(B)/driver.bin
 	$(CA65) -g -I rom/src --bin-include-dir $(B) -o $@ $<
 
-$(B)/ppu.o: rom/src/ppu.s rom/src/hw.inc $(B)/font.bin $(B)/palette.bin
-	$(CA65) -g -I rom/src --bin-include-dir $(B) -o $@ $<
+$(B)/ppu.o: rom/src/ppu.s rom/src/hw.inc $(B)/font.bin $(B)/cgram.bin $(B)/skin.inc
+	$(CA65) -g -I rom/src -I $(B) --bin-include-dir $(B) -o $@ $<
 
-$(B)/ui.o: rom/src/ui.s rom/src/hw.inc
-	$(CA65) -g -I rom/src -o $@ $<
+$(B)/ui.o: rom/src/ui.s rom/src/hw.inc $(B)/skin.inc
+	$(CA65) -g -I rom/src -I $(B) -o $@ $<
 
 $(B)/data.o: rom/src/data.s
 	$(CA65) -g -I rom/src -o $@ $<
@@ -68,10 +68,17 @@ test: demo play edge
 	SHUF_EXPECT=$$(python3 tools/shuffle_ref.py 3 0xACE1 0) SHUF_EXPECT2=$$(python3 tools/shuffle_ref.py 3 0xACE1 2) tools/run_mesen.sh $(B)/play.sfc $(B)/play/out tests/player_test.lua
 	tools/run_mesen.sh $(B)/play.sfc $(B)/play/out tests/underrun_test.lua
 	tools/run_mesen.sh $(B)/edge.sfc $(B)/edge/out tests/edge_test.lua
+	tools/run_mesen.sh $(B)/play.sfc $(B)/play/out tests/ui_test.lua
 
 # 10 min de emulacao (36000 quadros): deriva do relogio, trocas de faixa, sem subfluxo
 test-long: play
 	TIMEOUT=900 tools/run_mesen.sh $(B)/play.sfc $(B)/play/out tests/long_test.lua
+
+# custo de CPU com a interface (etapa 6.7): uma faixa do digitando.mp3 em 16, 22 e 32 kHz; e a faixa inteira a 32 kHz
+test-perf: all
+	mkdir -p $(B)/perf
+	for p in 0x800 0xB00 0x1000; do node tools/make_rom.mjs $(B)/perf/dig_$$p.sfc digitando.mp3 --pitch $$p >/dev/null && TRACK=0 FRAMES=1200 tools/run_mesen.sh $(B)/perf/dig_$$p.sfc $(B)/perf/out tests/cpu_test.lua && cat $(B)/perf/out/cpu_test.txt; done
+	FRAMES=12000 TIMEOUT=900 tools/run_mesen.sh $(B)/perf/dig_0x1000.sfc $(B)/perf/out tests/full_test.lua; cat $(B)/perf/out/full_test.txt
 
 # template do site (sem musica) + pacote de JS classico em web/dist/site.js
 site:
@@ -80,4 +87,4 @@ site:
 
 clean:
 	rm -rf $(B)
-.PHONY: all clean test test-long demo play edge site
+.PHONY: all clean test test-long test-perf demo play edge site

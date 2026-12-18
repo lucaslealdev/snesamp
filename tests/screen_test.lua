@@ -24,7 +24,7 @@ emu.addEventCallback(function()
     for c = 0, 31 do
       local a = 0x1000 + (r * 32 + c) * 2
       local tile, attr = emu.read(a, emu.memType.snesVideoRam), emu.read(a + 1, emu.memType.snesVideoRam)
-      if attr ~= 0x04 then falha(string.format("atributo %02X na celula (%d,%d)", attr, r, c)) end
+      if tile ~= 0 and (attr & 0x20) == 0 then falha(string.format("texto sem prioridade (atributo %02X) na celula (%d,%d)", attr, r, c)) end
       t[#t + 1] = string.char(tile + 32)
     end
     rows[r] = table.concat(t)
@@ -45,10 +45,10 @@ emu.addEventCallback(function()
   local brancos, fundo = 0, 0
   for _, c in ipairs(buf) do
     local rgb = c & 0xFFFFFF
-    if rgb == 0xFFFFFF then brancos = brancos + 1 elseif rgb == 0x000042 then fundo = fundo + 1 end
+    if (rgb >> 16) > 0xD0 and ((rgb >> 8) & 255) > 0xD0 and (rgb & 255) > 0xD0 then brancos = brancos + 1 end
   end
   f:write(string.format("pixels brancos=%d fundo azul=%d\n", brancos, fundo))
-  if brancos < 200 or fundo < 20000 then falha("tela sem texto branco ou sem fundo") end
+  if brancos < 200 then falha("tela sem texto branco") end
   local png = io.open(OUT .. "/screen_test.png", "wb"); png:write(emu.takeScreenshot()); png:close()
   local joy = r8("joy") + 256 * r8("joy", 1)
   f:write(string.format("mark=%02X joy=$%04X\n", r8("mark"), joy))

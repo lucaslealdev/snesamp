@@ -6,8 +6,8 @@
 .import track_info, track_table, title_table
 .import init_ppu, load_text_screen, ui_init, ui_update
 .export player_init, player_frame
-.exportzp state, cur_idx, cursor, vol, mode, elapsed, ntracks
-.export spec_bars, sp_i
+.exportzp state, cur_idx, cursor, vol, mode, elapsed, ntracks, pos_blk, mulA, mulB, mulR, btn_i, btn_t, sp_i
+.export spec_bars, mul16
 .export mark, frames, underruns, errs, loops, fill_min, total_sent, order, pos_blk_dbg
 
 DRV_ADDR      = $0300
@@ -109,6 +109,8 @@ sp_addr:   .res 3
 sp_i:      .res 2               ; indice do quadro de espectro (tempo * 30)
 sp_p:      .res 3
 bo_i:      .res 1
+btn_i:     .res 1               ; botao desenhado como apertado (0 prev, 1 play, 2 pause, 3 stop, 4 next)
+btn_t:     .res 1               ; quadros restantes do realce
 
 .segment "BSS"
 mark:      .res 1               ; $5A = chegou ao laco principal
@@ -261,11 +263,36 @@ apply_vol:                      ; MVOL = vol * 8 + vol / 2 (0..127)
     jmp send_cmd
 
 ; ================================================================ envio de blocos
+; um aperto: 3 bytes de [src],y nas portas 1-3, contador novo na porta 0, espera o eco (com limite)
+.macro HS3
+    lda [src],y
+    sta APU1
+    iny
+    lda [src],y
+    sta APU2
+    iny
+    lda [src],y
+    sta APU3
+    iny
+    lda seq
+    inc a
+    and #$7F
+    sta seq
+    sta APU0
+    ldx #0
+:   cmp APU0
+    beq :+
+    dex
+    bne :-
+    inc errs
+:
+.endmacro
+
 send_block:
     ldy #0
-    jsr send3
-    jsr send3
-    jsr send3
+    HS3
+    HS3
+    HS3
     rep #$20
     lda src
     clc
@@ -1031,6 +1058,13 @@ read_joy:
     rts
 
 ; testa botoes recem-apertados: A16 = mascara; Z=0 se algum
+.macro FLASH n
+    lda #n
+    sta btn_i
+    lda #8
+    sta btn_t
+.endmacro
+
 .macro PRESSED mask
     rep #$20
     lda joy_new
@@ -1059,6 +1093,7 @@ handle_input:
 @n2:
     PRESSED JOY_A
     beq @n3
+    FLASH 1
     lda cursor
     jsr play_from_start
 @n3:
@@ -1068,12 +1103,15 @@ handle_input:
     beq @bplay
     cmp #ST_PLAY
     bne @bres
+    FLASH 2
     jsr do_pause
     bra @n4
 @bres:
+    FLASH 1
     jsr do_resume
     bra @n4
 @bplay:
+    FLASH 1
     lda cursor
     jsr play_from_start
 @n4:
@@ -1081,12 +1119,14 @@ handle_input:
     beq @n5
     lda state
     beq @n5
+    FLASH 3
     jsr do_stop
 @n5:
     PRESSED JOY_R
     beq @n6
     lda ord_n
     beq @n6
+    FLASH 4
     lda cur_opos
     inc
     cmp ord_n
@@ -1099,6 +1139,7 @@ handle_input:
     beq @n7
     lda ord_n
     beq @n7
+    FLASH 0
     lda cur_opos
     bne @pv
     lda ord_n
@@ -1370,6 +1411,10 @@ cross_boundary:
 
 ; ================================================================ laco por quadro (chamado pelo main depois do WAI)
 player_frame:
+    lda btn_t
+    beq @nb
+    dec btn_t
+@nb:
     jsr read_joy
     jsr handle_input
     lda state

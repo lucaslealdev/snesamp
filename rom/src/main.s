@@ -22,13 +22,15 @@ reset:
     stz $0000,x
     inx
     inx
-    cpx #$1000
+    cpx #$1E00
     bne @clr
     sep #$20
     lda #$00
     pha
     plb                         ; DBR = 0 (registradores); dados da ROM por enderecamento longo
     stz NMITIMEN
+    lda #$01
+    sta MEMSEL                  ; FastROM
     jsr init_ppu
     jsr player_init             ; cabecalho do SNES -> driver -> tela; nao toca ate o usuario apertar A/B
     jsr load_text_screen
@@ -55,7 +57,7 @@ nmi:
 .segment "HEADER"
     .byte "SNESAMP"
     .res 14, $20
-    .byte $21                   ; HiROM, SlowROM
+    .byte $31                   ; HiROM, FastROM (codigo e dados em $C0-$FF a 3,58 MHz)
     .byte $00
     .byte $0C                   ; 4 MB
     .byte $00
