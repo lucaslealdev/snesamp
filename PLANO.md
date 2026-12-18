@@ -257,6 +257,26 @@ O mesmo algoritmo roda no site. Teste cruzado: o checksum do build (Python) deve
 
 ---
 
+### 2.5 Resultado da etapa 2 (implementada)
+
+Código: `rom/src/ppu.s` (init do PPU e tela de teste), `rom/src/main.s` (reset, NMI, leitura do joypad), `rom/cfg/hirom4.cfg`, `tools/gen_screen.py` (gera tiles, tilemap e paleta no build), `tools/verify_header.py`, `tests/screen_test.lua`. `make test` roda cabeçalho, 10 s de streaming e a tela.
+
+**VALIDADO** (Mesen2 sem interface, NTSC):
+- Cabeçalho: mapeamento `$21`, 4 MB, complemento e checksum conferem com a soma real (`verify_header.py`). O Mesen2 abre a ROM sem aviso no log do teste.
+- Inicialização: forced blank, `$2101-$2133` zerados, VRAM (64 KB), CGRAM e OAM limpas, NMI com contador de quadros, joypad por leitura automática. O laço principal alcança a marca `$5A`.
+- Tela de teste: 6 pontos de cor (moldura branca, barras verde e laranja, fundo azul) batem com o esperado, e a captura mostra a moldura de 8 px nas bordas.
+- Joypad: com A+Start forçados pelo script, `joy = $1080`.
+- O streaming continua passando com a tela ligada (`stream_test.lua`, 600 quadros, 0 subfluxos).
+
+**Detalhes que custaram uma volta**:
+1. **BG1 do modo 1 é 4 bpp**. Tiles 2 bpp no BG1 aparecem com as cores trocadas. No plano (6.2) o 2 bpp fica no BG2/BG3, como já previsto.
+2. Em C0 o código só roda se o reset estiver em `$8000+` do banco (o vetor em `$00:FFFC` espelha a metade alta). O `CODE` começa em `$C08000`.
+3. A captura do Mesen tem 239 linhas; a imagem de 224 linhas começa na linha 7.
+
+**NÃO VALIDADO**: PAL; hardware real (RAM/VRAM aleatórias no power-on só foram exercitadas pelo código de limpeza, sem teste dedicado); a checagem cruzada do checksum com o JS (fica para a etapa 4.10). Não há texto na tela ainda (a fonte é da etapa 6).
+
+---
+
 ## Etapa 3 — Formato de dados e manifesto
 
 ### 3.1 Tabela de faixas (dentro do template, no banco do código)

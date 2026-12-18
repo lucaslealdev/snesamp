@@ -2,3 +2,5 @@ build/
 tests/fixtures/*.wav
 tests/fixtures/*.brr
 tests/fixtures/*.brr.json
+*.sfc
+*.mp3

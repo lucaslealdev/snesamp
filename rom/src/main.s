@@ -2,6 +2,7 @@
 .p816
 .smart +
 .include "hw.inc"
+.import init_ppu, load_test_screen
 .include "stream.inc"           ; TRACK_BLOCKS, TRACK_PITCH, TRACK_END_BANK, TRACK_END_LO
 
 DRV_ADDR   = $0300
@@ -31,6 +32,9 @@ errs:      .res 1               ; timeouts de handshake / checksum de porta
 loops:     .res 2               ; voltas da faixa
 fill_min:  .res 2
 total_sent: .res 2
+joy:       .res 2
+joy_old:   .res 2
+joy_new:   .res 2
 
 .segment "RODATA"
 driver:    .incbin "driver.bin"
@@ -63,9 +67,9 @@ reset:
     lda #$00
     pha
     plb                         ; DBR = 0 (registradores); dados da ROM por enderecamento longo
-    lda #$8F
-    sta INIDISP
     stz NMITIMEN
+    jsr init_ppu
+    jsr load_test_screen
     jsr upload_driver
     rep #$20
     lda #$FFFF
@@ -78,8 +82,26 @@ reset:
     sta NMITIMEN                ; NMI + leitura automatica do joypad
 main:
     wai
+    jsr read_joy
     jsr service
     bra main
+
+; joypad 1 (leitura automatica): joy = botoes atuais, joy_new = recem-apertados
+read_joy:
+@busy:
+    lda HVBJOY
+    and #$01
+    bne @busy
+    rep #$20
+    lda joy
+    sta joy_old
+    lda JOY1L
+    sta joy
+    eor joy_old
+    and joy
+    sta joy_new
+    sep #$20
+    rts
 
 ; ---------------------------------------------------------------- upload do driver pelo IPL
 upload_driver:
