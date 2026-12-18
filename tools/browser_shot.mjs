@@ -43,6 +43,9 @@ try {
   const doc = await send("DOM.getDocument");
   const inp = await send("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#files" });
   await send("DOM.setFileInputFiles", { files: files.map((f) => resolve(f)), nodeId: inp.nodeId });
+  await sleep(60);
+  console.log("logo apos soltar:", await ev("JSON.stringify([...document.querySelectorAll('#list li')].map(li => li.querySelector('.status').textContent))"));
+  await shot("2b-na-fila");
   await until("document.querySelectorAll('#list li').length === " + files.length + " && document.querySelector('#generate').getAttribute('aria-disabled') === 'false'", "decodificacao");
   await sleep(300);
   await shot("3-com-arquivos");

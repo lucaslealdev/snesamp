@@ -21,20 +21,39 @@ async function decodeFile(file) {
   return { mono, rate: ab.sampleRate, sec: ab.duration, title: displayTitle(tags, file.name) };
 }
 
-async function addFiles(files) {
+// Todos os arquivos entram na lista na hora, como "na fila"; uma fila unica os decodifica um por vez, na ordem
+// (varias soltas seguidas so aumentam a fila). Item removido antes da vez e pulado.
+const decodeQueue = [];
+let decoding = false;
+function addFiles(files) {
   for (const file of files) {
-    const it = { id: state.nextId++, name: file.name, title: file.name, status: "decodificando...", pitch: 0, sec: 0 };
+    const it = { id: state.nextId++, name: file.name, title: file.name, status: "na fila", queued: true, pitch: 0, sec: 0 };
     state.items.push(it);
-    render();
-    try {
-      const d = await decodeFile(file);
-      Object.assign(it, { mono: d.mono, rate: d.rate, sec: d.sec, title: d.title, status: "" });
-    } catch (e) {
-      it.status = `Nao foi possivel abrir "${file.name}". Use um arquivo MP3, OGG, WAV, FLAC ou M4A que o navegador consiga tocar, ou converta-o antes. Remova esta linha para continuar.`;
-      it.failed = true;
-    }
-    render();
+    decodeQueue.push({ it, file });
   }
+  render();
+  runDecodeQueue();
+}
+async function runDecodeQueue() {
+  if (decoding) return;
+  decoding = true;
+  try {
+    while (decodeQueue.length) {
+      const { it, file } = decodeQueue.shift();
+      if (!state.items.includes(it)) continue;
+      it.queued = false;
+      it.status = "decodificando...";
+      render();
+      try {
+        const d = await decodeFile(file);
+        Object.assign(it, { mono: d.mono, rate: d.rate, sec: d.sec, title: d.title, status: "" });
+      } catch (e) {
+        it.status = `Nao foi possivel abrir "${file.name}". Use um arquivo MP3, OGG, WAV, FLAC ou M4A que o navegador consiga tocar, ou converta-o antes. Remova esta linha para continuar.`;
+        it.failed = true;
+      }
+      render();
+    }
+  } finally { decoding = false; }
 }
 
 function plan() {
@@ -79,6 +98,8 @@ function render() {
     info.textContent = it.mono ? fmtTime(it.sec) : "";
     const st = document.createElement("small");
     st.className = "status"; st.textContent = it.status || "";
+    if (it.queued) li.classList.add("queued");
+    else if (!it.mono && !it.failed) li.classList.add("decoding");
     if (it.failed) st.classList.add("err");
     if (pitchNow && pitchNow < WARN_BELOW_PITCH) st.textContent = (st.textContent + " taxa baixa: som abafado").trim();
     const up = btn("↑", () => move(idx, -1)), down = btn("↓", () => move(idx, 1)), del = btn("✕", () => removeItem(it, li));
@@ -96,7 +117,11 @@ function render() {
   // medidor e botoes: o botao fica aria-disabled (continua recebendo o clique) e o motivo aparece ao lado
   const meter = $("#meter"), gen = $("#generate");
   const why = whyNot(p);
-  if (!p.ok.length) {
+  const pending = state.items.filter((i) => !i.mono && !i.failed).length;
+  if (!p.ok.length && pending) {
+    meter.className = "";
+    meter.textContent = `Lendo ${pending} arquivo(s)... o medidor aparece quando o primeiro terminar.`;
+  } else if (!p.ok.length) {
     meter.className = "";
     meter.textContent = "Nenhuma faixa ainda. Arraste MP3, OGG, WAV, FLAC ou M4A para a caixa acima; o medidor mostra quanto da ROM cada faixa ocupa.";
   } else if (!p.fit) {
@@ -117,7 +142,10 @@ function render() {
 /** Motivo pelo qual "Gerar ROM" nao esta disponivel (string vazia = disponivel). */
 function whyNot(p) {
   if (state.busy) return "Gerando a ROM...";
-  if (state.items.some((i) => !i.mono && !i.failed)) return "Aguarde: ainda decodificando os arquivos.";
+  if (state.items.some((i) => !i.mono && !i.failed)) {
+    const n = state.items.filter((i) => !i.mono && !i.failed).length;
+    return `Aguarde: ${n} arquivo(s) ainda na fila ou decodificando.`;
+  }
   if (state.items.some((i) => i.failed)) return "Remova (✕) os arquivos que nao puderam ser abertos.";
   if (!p.ok.length) return "Adicione ao menos um arquivo de audio.";
   if (!p.fit) return "As faixas nao cabem na ROM: remova algumas.";
