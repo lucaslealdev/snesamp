@@ -37,8 +37,11 @@ def block_pos(m, pos):
             return q
         pos = q
 
+def clean(t):                                   # ASCII e Latin-1 (a fonte da ROM tem os dois); resto vira '?'
+    return "".join(c if 32 <= ord(c) < 127 or 160 <= ord(c) <= 255 else "?" for c in t)
+
 def title_bytes(t, size=32):
-    b = "".join(c if 32 <= ord(c) < 127 else "?" for c in t).encode("ascii")[:size - 1]
+    b = clean(t).encode("latin-1")[:size - 1]
     return b + b"\0" * (size - len(b))
 
 def allocate(m, tracks):
@@ -108,7 +111,7 @@ def read_tracks(rom, m):
         keyev, = struct.unpack("<H", r[16:18])
         dur, tidx, flags = struct.unpack("<HHB", r[18:23])
         t = m["titleTable"] + tidx * m["titleSize"]
-        title = rom[t:t + m["titleSize"]].split(b"\0")[0].decode("ascii")
+        title = rom[t:t + m["titleSize"]].split(b"\0")[0].decode("latin-1")
         # le os blocos pelo mesmo caminho do 65816 (pula o fim do banco quando lo >= bankSize - 8)
         a, blocks = addr, bytearray()
         for _ in range(n):                           # como o 65816: banco novo quando lo >= bankSize - 8; depois de $FF vem $41
@@ -125,22 +128,19 @@ def read_tracks(rom, m):
     return out
 
 def screen_lines(tracks):
-    """Texto do BG3 logo depois de ligar (parado, cursor na faixa 0, volume 12, modo OFF), como o 65816 desenha (ui.s)."""
-    clean = lambda t: "".join(c if 32 <= ord(c) < 127 else "?" for c in t)
+    """Texto do BG3 logo depois de ligar (parado, cursor na faixa 0, volume 12, modo OFF), como o 65816 desenha (ui.s).
+    O tempo decorrido fica no BG1 (digitos grandes) e nao aparece aqui."""
     mmss = lambda s: f"{s // 60:02d}:{s % 60:02d}"
-    L = {1: " SNESAMP", 14: (" " * 12 + "VOL").ljust(25) + "12"}
+    L = {1: " " * 12 + "SNESAMP", 14: (" " * 12 + "VOL").ljust(25) + "12", 16: " " * 12 + "PLAYLIST"}
     if not tracks:
         L[5] = "   NO TRACKS IN THIS ROM"
         return L
     t0 = tracks[0]
-    L[4] = "   00:00"
-    L[5] = "   / " + mmss(t0["duration_s"])
-    L[6] = f"   {t0['pitch'] // 128} kHz"
-    L[7] = f"   TRK 01/{len(tracks):02d}"
-    L[8] = "   MODE:OFF"
+    L[7] = f"  /{mmss(t0['duration_s'])} {t0['pitch'] // 128}kHz"
+    L[8] = f"  01/{len(tracks):02d} OFF"
     L[10] = "  " + clean(t0["title"])[:28]
     for i, t in enumerate(tracks[:10]):
-        L[17 + i] = f"  {'>' if i == 0 else ' '} {i + 1:02d} {clean(t['title'])[:17]:<17} {mmss(t['duration_s'])}"
+        L[17 + i] = f"  {i + 1:02d}. {clean(t['title'])[:17]:<17}  {mmss(t['duration_s'])}"
     return L
 
 if __name__ == "__main__":
@@ -163,4 +163,4 @@ if __name__ == "__main__":
     if "--expected" in sys.argv:
         e = sys.argv[sys.argv.index("--expected") + 1]
         L = screen_lines(back)
-        open(e, "w").write("\n".join(f"{r}:{L[r]}" for r in sorted(L)) + "\n")
+        open(e, "w", encoding="latin-1").write("\n".join(f"{r}:{L[r]}" for r in sorted(L)) + "\n")

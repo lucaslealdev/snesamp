@@ -3,7 +3,7 @@ import { mixToMono } from "./dsp.js";
 import { fit, budgetOf, PITCHES, rateOf, fmtRate, minutes, trackCost, WARN_BELOW_PITCH } from "./fit.js";
 import { parseId3, displayTitle } from "./id3.js";
 import { buildRom, titleBytes } from "./rom.js";
-import { TEMPLATES, WORKER_SRC } from "./site-data.js";
+import { TEMPLATES, WORKER_SRC, FONT_ALT } from "./site-data.js";
 
 const $ = (s) => document.querySelector(s);
 const state = { items: [], size: "hirom4", nextId: 1, busy: false };
@@ -65,7 +65,7 @@ function plan() {
   return { ok, budget, fit: f, tpl };
 }
 
-const sigNow = () => JSON.stringify([state.items.map((i) => [i.id, i.title, i.pitch]), state.size, $("#preemph").value, $("#normalize").checked, $("#spectrum").checked]);
+const sigNow = () => JSON.stringify([state.items.map((i) => [i.id, i.title, i.pitch]), state.size, $("#font").value, $("#preemph").value, $("#normalize").checked, $("#spectrum").checked]);
 
 function render() {
   if (state.builtSig && !state.busy && state.builtSig !== sigNow()) {
@@ -91,9 +91,9 @@ function render() {
     const title = document.createElement("input");
     title.type = "text"; title.setAttribute("aria-label", "Titulo na ROM");
     title.value = it.title; title.maxLength = 64; title.disabled = state.busy;
-    title.oninput = () => { it.title = title.value; prev.textContent = "na ROM: " + new TextDecoder().decode(titleBytes(it.title).subarray(0, 22)).replace(/\0/g, ""); };
+    title.oninput = () => { it.title = title.value; prev.textContent = "na ROM: " + new TextDecoder("latin1").decode(titleBytes(it.title).subarray(0, 28)).replace(/\0/g, ""); };
     const prev = document.createElement("small");
-    prev.textContent = "na ROM: " + new TextDecoder().decode(titleBytes(it.title).subarray(0, 22)).replace(/\0/g, "");
+    prev.textContent = "na ROM: " + new TextDecoder("latin1").decode(titleBytes(it.title).subarray(0, 28)).replace(/\0/g, "");
     const info = document.createElement("span");
     info.className = "dur";
     info.textContent = it.mono ? fmtTime(it.sec) : "";
@@ -227,7 +227,7 @@ async function generate() {
       }
     }));
     const tracks = ok.map((it, i) => ({ title: it.title, brr: results[i].brr, spectrum: results[i].spectrum, pitch: results[i].pitch, keyEvery: results[i].keyEvery, durationS: results[i].durationS }));
-    const rom = buildRom(p.tpl, tracks);
+    const rom = buildRom(p.tpl, tracks, undefined, { font: $("#font").value === "classic" ? FONT_ALT : null });
     const url = URL.createObjectURL(new Blob([rom], { type: "application/octet-stream" }));
     setDownload(url);
     state.builtSig = sigNow();
@@ -250,7 +250,7 @@ for (const ev of ["dragenter", "dragover"]) drop.addEventListener(ev, (e) => { i
 for (const ev of ["dragleave", "drop"]) drop.addEventListener(ev, () => drop.classList.remove("over"));
 drop.addEventListener("drop", (e) => { if (e.dataTransfer.files.length) { e.preventDefault(); addFiles([...e.dataTransfer.files]); } });
 $("#files").addEventListener("change", (e) => { addFiles([...e.target.files]); e.target.value = ""; });
-for (const id of ["#spectrum", "#preemph", "#normalize"]) $(id).addEventListener("change", render);
+for (const id of ["#spectrum", "#preemph", "#normalize", "#font"]) $(id).addEventListener("change", render);
 $("#size").addEventListener("change", () => { state.size = $("#size").value; $("#sizehint").hidden = state.size !== "exhirom8"; render(); });
 $("#generate").addEventListener("click", () => {
   const why = whyNot(plan());

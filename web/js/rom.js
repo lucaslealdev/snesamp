@@ -37,7 +37,7 @@ export function titleBytes(t, size = 32) {
   for (const ch of t) {
     if (n >= size - 1) break;
     const c = ch.codePointAt(0);
-    b[n++] = c >= 32 && c < 127 ? c : 63;                      // fora da fonte -> '?'
+    b[n++] = (c >= 32 && c < 127) || (c >= 160 && c <= 255) ? c : 63;   // ASCII e Latin-1 (a fonte da ROM tem os dois); resto -> '?'
   }
   return b;
 }
@@ -89,7 +89,8 @@ export function fixChecksum(rom, h) {
  * tpl: {bytes: Uint8Array, manifest}. tracks: [{title, brr, spectrum?, pitch, durationS, keyEvery?, flags?}].
  * Devolve a ROM (Uint8Array, mesmo tamanho do template).
  */
-export function buildRom(tpl, tracks, seed = DEFAULT_SEED) {
+/** opts.font: bytes de uma fonte alternativa (mesmo formato de font.bin) gravada em manifest.fontOffset. */
+export function buildRom(tpl, tracks, seed = DEFAULT_SEED, opts = {}) {
   const m = tpl.manifest;
   if (tracks.length > m.maxTracks) throw new Error(`no maximo ${m.maxTracks} faixas`);
   const rom = new Uint8Array(tpl.bytes);
@@ -122,6 +123,10 @@ export function buildRom(tpl, tracks, seed = DEFAULT_SEED) {
   });
   rom[m.infoBlock + 5] = tracks.length;
   dv.setUint16(m.infoBlock + 8, seed, true);
+  if (opts.font) {
+    if (opts.font.length !== m.fontSize) throw new Error("fonte com tamanho errado");
+    rom.set(opts.font, m.fontOffset);
+  }
   fixChecksum(rom, m.headerOffset);
   return rom;
 }
@@ -148,7 +153,7 @@ export function readTracks(rom, m) {
       if ((a & 0xFFFF) >= m.bankSize - BLK + 1) { a = (a & 0xFF0000) + 0x10000; if (a === 0x1000000) a = 0x410000; }
     }
     out.push({ addr, nBlocks: n, pitch: dv.getUint16(o + 6, true), durationS: dv.getUint16(o + 18, true),
-      title: String.fromCharCode(...rom.subarray(t, e)), brr, specFrames: sframes,
+      title: new TextDecoder("latin1").decode(rom.subarray(t, e)), brr, specFrames: sframes,
       spectrum: saddr ? rom.slice(fileOff(m, saddr), fileOff(m, saddr) + 8 * sframes) : new Uint8Array(0) });
   }
   return out;

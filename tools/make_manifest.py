@@ -12,6 +12,7 @@ cfg = {"hirom4": dict(romSize=4 << 20, headerOffset=0xFFC0, codeBankOffset=0, da
                         regions=[[0x10000, 0x400000], [0x410000, 0x7E0000]])}[variant]
 m = dict(variant=variant, **cfg, cpuBase=CPU_BASE,
          infoBlock=L["track_info"] - CPU_BASE, trackTable=L["track_table"] - CPU_BASE, titleTable=L["title_table"] - CPU_BASE,
+         fontOffset=L["font"] - CPU_BASE, fontSize=L["font_end"] - L["font"],
          maxTracks=99, recordSize=24, titleSize=32, blocksPerBank=7281, blockSize=9, bankSize=65536)
 json.dump(m, open(out, "w"), indent=1)
 print(f"{out}: trackTable=0x{m['trackTable']:X} titleTable=0x{m['titleTable']:X} infoBlock=0x{m['infoBlock']:X}")

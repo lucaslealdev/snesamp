@@ -23,7 +23,9 @@ function embed([name, romFile, manFile]) {
     return { bytes, manifest: ${JSON.stringify(manifest)} };
   })(),`;
 }
-const siteData = (workerSrc) => `export const TEMPLATES = {\n${variants.map(embed).join("\n")}\n};\nexport const WORKER_SRC = ${JSON.stringify(workerSrc)};\n`;
+// fonte alternativa (grossa, font8x8): mesmo formato da fonte do template; o site grava por cima se o usuario escolher
+const fontAlt = readFileSync(`${dir}/font_alt.bin`).toString("base64");
+const siteData = (workerSrc) => `export const TEMPLATES = {\n${variants.map(embed).join("\n")}\n};\nexport const FONT_ALT = Uint8Array.from(atob(${JSON.stringify(fontAlt)}), (c) => c.charCodeAt(0));\nexport const WORKER_SRC = ${JSON.stringify(workerSrc)};\n`;
 
 function bundle(entry, virtual = {}) {
   const mods = new Map(), order = [];

@@ -1,6 +1,6 @@
 [
  {"title": "Musica sintetica 16 kHz", "brr": "fixtures/musica30s_16k.brr", "duration_s": 30},
- {"title": "Seno 1 kHz", "brr": "fixtures/sine1k.brr", "duration_s": 10},
+ {"title": "Seno 1 kHz (ação, é)", "brr": "fixtures/sine1k.brr", "duration_s": 10},
  {"title": "Varredura 100 Hz - 15 kHz com titulo bem longo", "brr": "fixtures/sweep.brr", "duration_s": 10},
  {"title": "Musica sintetica 8 kHz", "brr": "fixtures/musica30s_8k.brr", "duration_s": 3725}
 ]

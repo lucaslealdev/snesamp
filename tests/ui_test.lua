@@ -28,13 +28,13 @@ emu.addEventCallback(function()
     local want = tonumber(os.getenv("T_BTN_PREV") or "-1")
     local got = bg1(14, 1) & 0x3FF
     check(want < 0 or got == want, string.format("botao 'anterior' com o tile certo (%d, esperado %d)", got, want))
-    local ic = bg1(4, 1) & 0x3FF
+    local ic = bg1(4, 2) & 0x3FF
     local wic = tonumber(os.getenv("T_ST_STOP") or "-1")
     check(wic < 0 or ic == wic, string.format("icone de parado com o tile certo (%d, esperado %d)", ic, wic))
     local t1 = {}; for c = 0, 31 do t1[#t1 + 1] = string.char(emu.read(0x1000 + (1 * 32 + c) * 2, VR) + 32) end
     check(table.concat(t1):find("SNESAMP") ~= nil, "titulo SNESAMP na linha 1 (fora do overscan)")
   end
-  if frame == 40 then shot("parado"); check(bg1(4, 1) & 0x3FF == 0 or true, "icone (parado)"); _G.ic_stop = bg1(4, 1) end
+  if frame == 40 then shot("parado"); check(bg1(4, 2) & 0x3FF == 0 or true, "icone (parado)"); _G.ic_stop = bg1(4, 2) end
   if frame == 50 then press("down") end
   if frame == 60 then press("down") end
   if frame == 70 then press("a") end
@@ -43,7 +43,7 @@ emu.addEventCallback(function()
   if frame == 100 then
     check(_G.btn ~= nil, "botao play realcado com a paleta 3 logo depois do A")
     check(((bg1(14, 3) >> 10) & 7) == 2, "botao volta ao normal")
-    _G.ic_play = bg1(4, 1); check(_G.ic_play ~= _G.ic_stop, "icone muda para play")
+    _G.ic_play = bg1(4, 2); check(_G.ic_play ~= _G.ic_stop, "icone muda para play")
     knob0 = emu.read(0, emu.memType.snesSpriteRam)
   end
   if frame >= 100 and frame <= 280 then seen_rows[row_text(10)] = true end
@@ -55,7 +55,7 @@ emu.addEventCallback(function()
     check(emu.read(0, emu.memType.snesSpriteRam) > knob0, "marcador da busca andou (" .. knob0 .. " -> " .. emu.read(0, emu.memType.snesSpriteRam) .. ")")
     press("b")
   end
-  if frame == 310 then shot("pausado"); check(bg1(4, 1) ~= _G.ic_play and bg1(4, 1) ~= _G.ic_stop, "icone de pausa") end
+  if frame == 310 then shot("pausado"); check(bg1(4, 2) ~= _G.ic_play and bg1(4, 2) ~= _G.ic_stop, "icone de pausa") end
   if frame == 400 then check(bars() == 0, "barras caem a zero pausado (" .. bars() .. ")") end
   if frame == 510 then press("x") end
   if frame == 530 then shot("volume") end

@@ -25,7 +25,7 @@ emu.addEventCallback(function()
       local a = 0x1000 + (r * 32 + c) * 2
       local tile, attr = emu.read(a, emu.memType.snesVideoRam), emu.read(a + 1, emu.memType.snesVideoRam)
       if tile ~= 0 and (attr & 0x20) == 0 then falha(string.format("texto sem prioridade (atributo %02X) na celula (%d,%d)", attr, r, c)) end
-      t[#t + 1] = string.char(tile + 32)
+      t[#t + 1] = string.char(tile < 96 and tile + 32 or tile + 64)
     end
     rows[r] = table.concat(t)
   end

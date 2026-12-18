@@ -35,6 +35,7 @@ try {
   await until("document.readyState === 'complete' && document.querySelector('#files')", "pagina");
   const doc = await send("DOM.getDocument");
   const inp = await send("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#files" });
+  if (process.env.FONT) await ev(`(() => { const s = document.querySelector('#font'); s.value = '${process.env.FONT}'; s.dispatchEvent(new Event('change')); })()`);
   if (process.env.SIZE === "8") await ev("(() => { const s = document.querySelector('#size'); s.value = 'exhirom8'; s.dispatchEvent(new Event('change')); return s.value; })()");
   await send("DOM.setFileInputFiles", { files: files.map((f) => resolve(f)), nodeId: inp.nodeId });
   await until("document.querySelectorAll('#list li').length === " + files.length + " && document.querySelector('#generate').getAttribute('aria-disabled') === 'false'", "decodificacao");

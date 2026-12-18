@@ -37,7 +37,7 @@ test("ROM do JS == ROM do inject_table.py, byte a byte", () => {
   assert.equal(d, -1, `primeira diferenca em 0x${d.toString(16)}`);
 });
 
-test("leitura de volta: blocos e espectro identicos, titulo sem acentos vira ?", () => {
+test("leitura de volta: blocos e espectro identicos, titulo com acentos Latin-1", () => {
   const rom = buildRom(tpl, tracks);
   const back = readTracks(rom, manifest);
   assert.equal(back.length, 4);
@@ -47,7 +47,7 @@ test("leitura de volta: blocos e espectro identicos, titulo sem acentos vira ?",
     assert.equal(b.pitch, tracks[i].pitch);
     assert.equal(b.durationS, tracks[i].durationS);
   });
-  assert.equal(back[2].title, "Varredura com acentua??o ?");
+  assert.equal(back[2].title, "Varredura com acentuação ç");
 });
 
 test("nenhum bloco cruza o fim de um banco; faixas comecam em multiplo de 9 no banco", () => {
@@ -131,4 +131,11 @@ test("ExHiROM: orcamento ~7,75 MB e 8 MB recusa o que passa disso", () => {
   const b = budgetOf(man8, [{ sec: 10 }], true);
   assert.ok(b > 7.7 * 1048576 && b < 7.8 * 1048576, `orcamento ${b}`);
   assert.throws(() => buildRom(tpl8, [{ title: "x", brr: new Uint8Array(9 * 7281 * 125), pitch: 0x1000, durationS: 1 }]), /ROM cheia/);
+});
+
+test("titulo: Latin-1 passa, o resto vira ?; fonte alternativa vai para manifest.fontOffset", () => {
+  const rom = buildRom(tpl, [{ ...tracks[1], title: "Ação ✓ € ñ" }], undefined, { font: new Uint8Array(manifest.fontSize).fill(0xAB) });
+  assert.equal(readTracks(rom, manifest)[0].title, "Ação ? ? ñ");
+  assert.ok(rom.subarray(manifest.fontOffset, manifest.fontOffset + manifest.fontSize).every((v) => v === 0xAB));
+  assert.throws(() => buildRom(tpl, [tracks[1]], undefined, { font: new Uint8Array(10) }), /tamanho errado/);
 });

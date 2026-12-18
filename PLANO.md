@@ -685,6 +685,22 @@ O custo restante é quase todo do **handshake com o SPC700**, cerca de 3,6 linha
 
 ---
 
+### 6.9 Tema estilo Winamp 2 (pedido do usuário depois da etapa 8)
+
+Arte própria, inspirada no Winamp 2 clássico (não copia os bitmaps de skin de Winamp ou AIMP, que têm direitos):
+- **Janelas**: corpo cinza-azulado com chanfros; barras de título escuras com **frisos dourados** dos dois lados do nome (`SNESAMP` e `PLAYLIST`). Display e playlist em **preto**, como o LCD do Winamp.
+- **Tempo em dígitos grandes de 7 segmentos verdes** (BG1, 8×16), com o ícone de estado ao lado. Abaixo, em verde: `/mm:ss NNkHz` e `faixa/total MODO`. Embaixo, o título rolando.
+- **Espectro** verde → amarelo → laranja → vermelho. **Barra de busca** só com a canaleta e o **marcador dourado** (sprites 0 e 1). **Volume** com o preenchimento verde, amarelo e vermelho por posição.
+- **Botões** cinza-claros com ícones escuros (anterior, play, pausa, stop, próxima); apertado = face mais escura e chanfro invertido.
+- **Playlist**: `nn. título  mm:ss` em verde, a faixa que toca em branco e o **cursor como barra azul** (28 sprites atrás do texto). Os marcadores `>` e `*` saíram.
+- **Fontes** (BG3, 192 caracteres: ASCII e **Latin-1**, então acentos agora aparecem em vez de `?`): **fina**, renderizada da *Pixel Operator Mono 8* (CC0, Jayvee Enaguas; `rom/gfx/fonts/`), que é o padrão; e **grossa**, a font8x8 de domínio público. O site tem a opção "Fonte". A fonte grossa é gravada por cima da fina em `manifest.fontOffset` (3072 B).
+- O título "SNESAMP" saiu da linha 0, que cai no overscan.
+
+**Medido**: CPU a 32 kHz com o tema novo: média 0,63, pior quadro 0,77, 0 atrasados, 0 subfluxos. `make test` inteiro passa, incluindo um título com acentos na tela de teste e a fonte grossa conferida byte a byte numa ROM gerada pelo site.
+**NÃO VALIDADO**: comparação lado a lado com o Winamp feita pelo usuário; legibilidade da fonte fina num televisor.
+
+---
+
 ## Etapa 7 — ExHiROM 8 MB
 
 ### 7.1 Cabeçalho

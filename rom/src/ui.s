@@ -22,11 +22,12 @@ D_TEXT = 1
 D_GFX  = 2
 D_OAM  = 4
 ; bit 5 = prioridade: no modo 1 com BG3 na frente, so os tiles do BG3 com prioridade ficam acima do BG1/BG2
-ATTR_WHITE = $24
+ATTR_WHITE = $24               ; paleta 1: branco (faixa atual na playlist, titulo das janelas)
 ATTR_ORANGE = $28
 ATTR_GRAY = $2C
-ATTR_GREEN = $30
-ATTR_YELLOW = $34
+ATTR_GREEN = $30               ; paleta 4: verde do display (#00e000)
+ATTR_LIME = $34                ; paleta 5: verde da playlist (#00ff00)
+ATTR_LIGHT = $38               ; paleta 6: cinza claro (titulos)
 GA_SKIN = $08                  ; atributo BG1: paleta 2 (moldura)
 GA_PRESSED = $0C               ; paleta 3 (claro/escuro trocados)
 
@@ -75,10 +76,8 @@ bar_h:    .res 16              ; alturas atuais das barras, em pixels (0 a 56)
 .segment "RODATA"
 s_snesamp: .asciiz "SNESAMP"
 s_none:   .asciiz "NO TRACKS IN THIS ROM"
-s_slash:  .asciiz "/ "
-s_khz:    .asciiz " kHz"
-s_trk:    .asciiz "TRK "
-s_mode:   .asciiz "MODE:"
+s_playlist: .asciiz "PLAYLIST"
+s_khz:    .asciiz "kHz"
 s_vol:    .asciiz "VOL"
 s_modes:  .asciiz "OFF  "
           .asciiz "ONE  "
@@ -96,11 +95,19 @@ st_tile:  .byte T_ST_STOP, T_ST_PLAY, T_ST_PAUSE
 ; ================================================================ texto
 ; A = ASCII, X = deslocamento no buffer; avanca X. Fora de 32..127 vira '?'
 put_char:
+    cmp #128
+    bcs @hi
     sec
     sbc #32
-    cmp #96
-    bcc @ok
-    lda #('?' - 32)
+    bcs @ok                     ; c >= 32
+    bra @q
+@hi:
+    cmp #160
+    bcc @q                      ; 128..159: sem glifo
+    sec
+    sbc #64                     ; Latin-1 0xA0-0xFF: tiles 96 a 191
+    bra @ok
+@q: lda #('?' - 32)
 @ok:
     sta textbuf,x
     lda u_attr
@@ -236,16 +243,80 @@ put_time:                       ; u_secs -> mm:ss
     lda u_sec
     jmp put_dec2
 
-; ================================================================ display (texto)
-draw_time:                      ; linha 4: tempo decorrido (laranja)
-    lda #ATTR_ORANGE
-    sta u_attr
-    TXTPOS 4, 3
+; ================================================================ display
+; tempo decorrido em digitos de 7 segmentos (BG1, 8x16) nas colunas 3-4 : 6-7, linhas 4 e 5
+draw_time:
+    lda ntracks
+    beq @fim
     rep #$20
     lda elapsed
     sta u_secs
     sep #$20
-    jmp put_time
+    stz u_min
+@dv:
+    rep #$20
+    lda u_secs
+    cmp #60
+    bcc @dd
+    sbc #60
+    sta u_secs
+    sep #$20
+    inc u_min
+    bra @dv
+@dd:
+    sep #$20
+    lda u_secs
+    sta u_sec
+    lda u_min
+    cmp #100
+    bcc @m
+    lda #99
+@m: ldx #(4 * 64 + 3 * 2)
+    jsr big2
+    lda #GA_SKIN
+    sta u_gattr
+    lda #T_COLON
+    sta gfxbuf,x
+    lda u_gattr
+    sta gfxbuf+1,x
+    lda #(T_COLON + 1)
+    sta gfxbuf+64,x
+    lda u_gattr
+    sta gfxbuf+65,x
+    inx
+    inx
+    lda u_sec
+    jsr big2
+@fim:
+    rts
+
+; A = 0..99 -> 2 digitos grandes em X (linha de cima; a de baixo e X + 64); avanca X
+big2:
+    sta u_n
+    stz u_t
+@l: lda u_n
+    cmp #10
+    bcc @d
+    sbc #10
+    sta u_n
+    inc u_t
+    bra @l
+@d: lda u_t
+    jsr big1
+    lda u_n
+big1:
+    asl
+    clc
+    adc #T_DIG0
+    sta gfxbuf,x
+    inc
+    sta gfxbuf+64,x
+    lda #GA_SKIN
+    sta gfxbuf+1,x
+    sta gfxbuf+65,x
+    inx
+    inx
+    rts
 
 draw_display:
     CLEARROWS 4, 7              ; linhas 4 a 10
@@ -254,13 +325,15 @@ draw_display:
     sta u_attr
     TXTPOS 14, 12
     PUTLIT s_vol
-    lda #ATTR_WHITE
+    lda #ATTR_LIGHT
     sta u_attr
     TXTPOS 14, 25
     lda vol
     jsr put_dec2
     lda ntracks
     bne @have
+    lda #ATTR_GREEN
+    sta u_attr
     TXTPOS 5, 3
     PUTLIT s_none
     rts
@@ -268,19 +341,20 @@ draw_display:
     jsr draw_time
     lda cur_idx
     jsr set_rec
-    ; linha 5: / duracao
-    lda #ATTR_GRAY
+    lda #ATTR_GREEN
     sta u_attr
-    TXTPOS 5, 3
-    PUTLIT s_slash
+    ; linha 7: /mm:ss NNkHz
+    TXTPOS 7, 2
+    lda #'/'
+    jsr put_char
     ldy #18
     rep #$20
     lda [rec],y
     sta u_secs
     sep #$20
     jsr put_time
-    ; linha 6: taxa em kHz = pitch / 128
-    TXTPOS 6, 3
+    lda #' '
+    jsr put_char
     ldy #6
     rep #$20
     lda [rec],y
@@ -290,13 +364,12 @@ draw_display:
     lsr
     lsr
     lsr
-    lsr
+    lsr                         ; pitch / 128 = kHz
     sep #$20
     jsr put_dec_nz
     PUTLIT s_khz
-    ; linha 7: TRK nn/nn
-    TXTPOS 7, 3
-    PUTLIT s_trk
+    ; linha 8: nn/nn MODO
+    TXTPOS 8, 2
     lda cur_idx
     inc
     jsr put_dec2
@@ -304,9 +377,8 @@ draw_display:
     jsr put_char
     lda ntracks
     jsr put_dec2
-    ; linha 8: MODE:xxxxx
-    TXTPOS 8, 3
-    PUTLIT s_mode
+    lda #' '
+    jsr put_char
     lda mode
     sta u_n
     rep #$20
@@ -326,7 +398,7 @@ draw_display:
     lda #5
     sta u_cnt
     jsr put_str
-    ; linha 10: titulo (branco); se tiver mais de 28 caracteres, rola (letreiro) em draw_marquee
+    ; linha 10: titulo; se tiver mais de 28 caracteres, rola (letreiro) em draw_marquee
     jsr set_title
     ldy #0
 @len: lda [str],y
@@ -356,7 +428,7 @@ draw_title:
     sta str
     sep #$20
     CLEARROWS 10, 1
-    lda #ATTR_WHITE
+    lda #ATTR_GREEN
     sta u_attr
     TXTPOS 10, 2
     lda #28
@@ -399,7 +471,7 @@ draw_marquee:
 @no:
     rts
 
-; ================================================================ lista com rolagem (linhas 16 a 27)
+; ================================================================ playlist (linhas 17 a 26): "nn. titulo  mm:ss"
 draw_list_full:
     CLEARROWS LIST_ROW, LIST_ROWS
     stz u_i
@@ -409,7 +481,6 @@ draw_list_full:
     adc u_i
     cmp ntracks
     bcs @fim
-    sta u_t                     ; idx (cuidado: put_dec2 usa u_t; recarregado abaixo)
     jsr set_rec
     rep #$20
     lda u_i
@@ -423,32 +494,29 @@ draw_list_full:
     asl
     asl
     sta u_rowoff
-    sep #$20
-    lda #ATTR_WHITE
-    sta u_attr
-    rep #$20
-    lda u_rowoff
     clc
-    adc #(4 * 2)
+    adc #(2 * 2)
     tax
     sep #$20
+    lda #ATTR_LIME
+    sta u_attr
     lda list_top
     clc
     adc u_i
     inc
     jsr put_dec2
+    lda #'.'
+    jsr put_char
     jsr set_title
     rep #$20
     lda u_rowoff
     clc
-    adc #(7 * 2)
+    adc #(6 * 2)
     tax
     sep #$20
     lda #17
     sta u_cnt
     jsr put_str
-    lda #ATTR_GRAY
-    sta u_attr
     ldy #18
     rep #$20
     lda [rec],y
@@ -466,7 +534,7 @@ draw_list_full:
 @fim:
     jmp draw_markers
 
-; coluna 2 = cursor '>', coluna 3 = '*' na faixa que toca
+; cor de cada linha visivel: branca na faixa que toca, verde nas outras (so troca os atributos das colunas 2 a 29)
 draw_markers:
     stz u_i
 @row:
@@ -475,7 +543,14 @@ draw_markers:
     adc u_i
     cmp ntracks
     bcs @fim
-    sta u_n                     ; idx da linha (put_char nao usa u_n)
+    cmp cur_idx
+    bne @g
+    lda state
+    beq @g
+    lda #ATTR_WHITE
+    bra @a
+@g: lda #ATTR_LIME
+@a: sta u_attr
     rep #$20
     lda u_i
     and #$00FF
@@ -487,40 +562,61 @@ draw_markers:
     asl
     asl
     asl
-    adc #(2 * 2)
+    clc
+    adc #(2 * 2 + 1)            ; byte alto (atributo) da coluna 2
     tax
     sep #$20
-    lda #ATTR_GREEN
-    sta u_attr
-    lda u_n
-    cmp cursor
-    beq @cur
-    lda #' '
-    bra @c0
-@cur:
-    lda #'>'
-@c0:
-    jsr put_char
-    lda #ATTR_ORANGE
-    sta u_attr
-    lda u_i
-    clc
-    adc list_top
-    cmp cur_idx
-    bne @sp
-    lda state
-    beq @sp
-    lda #'*'
-    bra @c1
-@sp:
-    lda #' '
-@c1:
-    jsr put_char
+    ldy #28
+    lda u_attr
+@c: sta textbuf,x
+    inx
+    inx
+    dey
+    bne @c
     inc u_i
     lda u_i
     cmp #LIST_ROWS
     bne @row
 @fim:
+    rts
+
+; barra azul do cursor: sprites 2 a 29 (28 x 8 px, colunas 2 a 29) na linha do cursor, atras do texto
+put_cursor:
+    lda ntracks
+    bne @on
+    lda #$F0
+    bra @y
+@on:
+    lda cursor
+    sec
+    sbc list_top
+    clc
+    adc #LIST_ROW
+    asl
+    asl
+    asl
+    dec                         ; o sprite aparece uma linha abaixo de Y
+@y: sta u_n
+    ldx #8                      ; sprite 2
+    lda #16
+    sta u_t
+@s: lda u_t
+    sta oambuf,x
+    lda u_n
+    sta oambuf+1,x
+    stz oambuf+2,x              ; tile 0 (barra)
+    lda #$20                    ; prioridade 2 (acima da moldura, abaixo do texto), paleta 0
+    sta oambuf+3,x
+    lda u_t
+    clc
+    adc #8
+    sta u_t
+    inx
+    inx
+    inx
+    inx
+    cpx #(30 * 4)
+    bne @s
     rts
 
 ; ================================================================ elementos do BG1 (gfxbuf)
@@ -533,7 +629,7 @@ put_tile:
     inx
     rts
 
-gfx_icon:                       ; icone de estado em (1, 4)
+gfx_icon:                       ; icone de estado na coluna 2, linha 4
     lda #GA_SKIN
     sta u_gattr
     lda state
@@ -542,15 +638,24 @@ gfx_icon:                       ; icone de estado em (1, 4)
     tax
     sep #$20
     lda f:st_tile,x
-    ldx #(4 * 64 + 1 * 2)
+    ldx #(4 * 64 + 2 * 2)
     jmp put_tile
 
 gfx_vol:                        ; barra de volume: 8 tiles em (16..23, 14), 2 niveis por tile
-    lda #GA_SKIN
-    sta u_gattr
     ldx #(14 * 64 + 16 * 2)
     stz u_i
 @l: lda u_i
+    cmp #5
+    bcc @gr
+    cmp #7
+    bcc @ye
+    lda #$1C                    ; vermelho (paleta 7)
+    bra @at
+@ye: lda #$14                   ; amarelo (paleta 5)
+    bra @at
+@gr: lda #$10                   ; verde (paleta 4)
+@at: sta u_gattr
+    lda u_i
     asl
     sta u_t                     ; 2*i
     lda vol
@@ -564,7 +669,7 @@ gfx_vol:                        ; barra de volume: 8 tiles em (16..23, 14), 2 ni
     bra @p
 @f: lda #T_VOL_FULL
     bra @p
-@e: lda #T_VOL_EMPTY
+@e: lda #0
 @p: jsr put_tile
     inc u_i
     lda u_i
@@ -623,29 +728,6 @@ gfx_buttons:                    ; 5 botoes de 2x2 tiles em (1 + 2b, 14)
     lda u_i
     cmp #5
     bne @b
-    rts
-
-gfx_seek:                       ; linha 12, colunas 1 a 30: preenchido ate o marcador
-    lda #GA_SKIN
-    sta u_gattr
-    ldx #(12 * 64 + 1 * 2)
-    stz u_i
-@c: lda u_i                     ; coluna - 1
-    asl
-    asl
-    asl                         ; * 8 (u_i < 30: cabe em 8 bits)
-    clc
-    adc #16                     ; x do fim do tile (coluna 1 comeca em x = 8)
-    cmp knob_x
-    bcs @n                      ; o tile termina depois do marcador: vazio
-    lda #T_SEEKFILL
-    bra @p
-@n: lda #0
-@p: jsr put_tile
-    inc u_i
-    lda u_i
-    cmp #30
-    bne @c
     rts
 
 ; espectro: 16 colunas x 7 linhas em (14..29, 3..9); alturas em pixels (0..56) com queda suave
@@ -770,7 +852,7 @@ gfx_bars:
     rts
 
 ; ================================================================ marcador da barra de busca
-; knob_x = 8 + pos_blk * 232 / blocos da faixa (usa 16 bits altos quando a faixa tem mais de 65535 blocos)
+; knob_x = 8 + pos_blk * 225 / blocos da faixa (usa 16 bits altos quando a faixa tem mais de 65535 blocos)
 calc_knob:
     lda #8
     sta knob_x
@@ -805,18 +887,18 @@ calc_knob:
 @mul:
     lda dvd
     beq @fim16
-    lda #232
+    lda #225
     sta mulB
-    jsr mul16                   ; mulR = P * 232
+    jsr mul16                   ; mulR = P * 225
     lda mulR
     sta dvn
     lda mulR+2
     sta dvn+2
     jsr div32
     lda dvn
-    cmp #233
+    cmp #226
     bcc @ok
-    lda #232
+    lda #225
 @ok:
     sep #$20
     clc
@@ -881,10 +963,12 @@ ui_init:
     stz bars_on
     stz last_sp
     stz last_sp+1
-    lda #ATTR_WHITE
+    lda #ATTR_LIGHT
     sta u_attr
-    TXTPOS 1, 1                 ; linha 1: a linha 0 cai no overscan (cortada no Mesen e em TVs)
+    TXTPOS 1, 12                ; linha 1: a linha 0 cai no overscan (cortada no Mesen e em TVs)
     PUTLIT s_snesamp
+    TXTPOS 16, 12
+    PUTLIT s_playlist
     lda #$FF
     sta sig
     sta lsig
@@ -894,27 +978,36 @@ ui_init:
     jsr gfx_vol
     jsr gfx_buttons
     jsr calc_knob
-    jsr gfx_seek
     jsr put_knob
+    jsr put_cursor
     lda #(D_TEXT | D_GFX | D_OAM)
     sta ui_dirty
     rts
 
-; escreve o marcador no buffer de OAM (sprite 0)
+; marcador da busca nos sprites 0 e 1 (tiles 1 e 2, prioridade 3)
 put_knob:
     lda ntracks
     beq @hide
     lda knob_x
     sta oambuf
+    clc
+    adc #8
+    sta oambuf+4
     lda #95                     ; o sprite aparece uma linha abaixo de Y: linha 96 = topo da canaleta
     sta oambuf+1
-    stz oambuf+2
+    sta oambuf+5
+    lda #1
+    sta oambuf+2
+    inc
+    sta oambuf+6
     lda #$30
     sta oambuf+3
+    sta oambuf+7
     rts
 @hide:
     lda #$F0
     sta oambuf+1
+    sta oambuf+5
     rts
 
 ; chamada todo quadro depois de player_frame
@@ -962,7 +1055,7 @@ ui_update:
     lda elapsed+1
     sta sig+3
     jsr draw_time
-    lda #D_TEXT
+    lda #D_GFX
     tsb ui_dirty
     bra @list
 @disp:
@@ -1001,13 +1094,15 @@ ui_update:
 @lfull:
     jsr @lsave
     jsr draw_list_full
-    lda #D_TEXT
+    jsr put_cursor
+    lda #(D_TEXT | D_OAM)
     tsb ui_dirty
     bra @btn
 @lmk:
     jsr @lsave
     jsr draw_markers
-    lda #D_TEXT
+    jsr put_cursor
+    lda #(D_TEXT | D_OAM)
     tsb ui_dirty
     bra @btn
 @lsave:
@@ -1038,9 +1133,8 @@ ui_update:
     pla
     cmp knob_x
     beq @bars
-    jsr gfx_seek
     jsr put_knob
-    lda #(D_GFX | D_OAM)
+    lda #D_OAM
     tsb ui_dirty
 @bars:
     ; --- espectro (30 quadros por segundo: so quando o indice muda; parado, so a queda)
