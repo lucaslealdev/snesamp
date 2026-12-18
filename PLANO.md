@@ -692,7 +692,7 @@ Arte própria, inspirada no Winamp 2 clássico (não copia os bitmaps de skin de
 - **Tempo em dígitos grandes de 7 segmentos verdes** (BG1, 8×16), com o ícone de estado ao lado. Abaixo, em verde: `/mm:ss NNkHz` e `faixa/total MODO`. Embaixo, o título rolando.
 - **Espectro** verde → amarelo → laranja → vermelho. **Barra de busca** só com a canaleta e o **marcador dourado** (sprites 0 e 1). **Volume** com o preenchimento verde, amarelo e vermelho por posição.
 - **Botões** cinza-claros com ícones escuros (anterior, play, pausa, stop, próxima); apertado = face mais escura e chanfro invertido.
-- **Playlist**: `nn. título  mm:ss` em verde, a faixa que toca em branco e o **cursor como barra azul** (28 sprites atrás do texto). Os marcadores `>` e `*` saíram.
+- **Playlist** (8 linhas visíveis, com uma barra de título de 16 px e 4 px de folga em volta do texto `PLAYLIST`): `nn. título  mm:ss` em verde, a faixa que toca em branco e o **cursor como barra azul** (28 sprites atrás do texto). Os marcadores `>` e `*` saíram.
 - **Fontes** (BG3, 192 caracteres: ASCII e **Latin-1**, então acentos agora aparecem em vez de `?`): **fina**, renderizada da *Pixel Operator Mono 8* (CC0, Jayvee Enaguas; `rom/gfx/fonts/`), que é o padrão; e **grossa**, a font8x8 de domínio público. O site tem a opção "Fonte". A fonte grossa é gravada por cima da fina em `manifest.fontOffset` (3072 B).
 - O título "SNESAMP" saiu da linha 0, que cai no overscan.
 

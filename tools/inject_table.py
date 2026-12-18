@@ -131,7 +131,7 @@ def screen_lines(tracks):
     """Texto do BG3 logo depois de ligar (parado, cursor na faixa 0, volume 12, modo OFF), como o 65816 desenha (ui.s).
     O tempo decorrido fica no BG1 (digitos grandes) e nao aparece aqui."""
     mmss = lambda s: f"{s // 60:02d}:{s % 60:02d}"
-    L = {1: " " * 12 + "SNESAMP", 14: (" " * 12 + "VOL").ljust(25) + "12", 16: " " * 12 + "PLAYLIST"}
+    L = {1: " " * 12 + "SNESAMP", 14: (" " * 12 + "VOL").ljust(25) + "12", 17: " " * 12 + "PLAYLIST"}
     if not tracks:
         L[5] = "   NO TRACKS IN THIS ROM"
         return L
@@ -139,10 +139,10 @@ def screen_lines(tracks):
     L[7] = f"  /{mmss(t0['duration_s'])} {t0['pitch'] // 128}kHz"
     L[8] = f"  01/{len(tracks):02d} OFF"
     L[10] = "*"                                    # letreiro: rola sempre (tests/marquee_test.lua confere)
-    for i, t in enumerate(tracks[:10]):
-        L[17 + i] = f"  {i + 1:02d}. {clean(t['title'])[:17]:<17}  {mmss(t['duration_s'])}"
+    for i, t in enumerate(tracks[:8]):
+        L[19 + i] = f"  {i + 1:02d}. {clean(t['title'])[:17]:<17}  {mmss(t['duration_s'])}"
     if len(clean(tracks[0]["title"])[:31]) > 17:
-        L[17] = "*"                                    # item em foco com titulo longo: letreiro
+        L[19] = "*"                                    # item em foco com titulo longo: letreiro
     return L
 
 if __name__ == "__main__":

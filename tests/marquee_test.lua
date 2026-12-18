@@ -23,7 +23,7 @@ emu.addEventCallback(function()
   end
   if frame == 310 then pressing.down = 3 end
   if frame >= 330 and frame < 700 then
-    seen.foc[row(19, 6, 22)] = true; seen.r17[row(17, 6, 22)] = true; seen.r18[row(18, 6, 22)] = true
+    seen.foc[row(21, 6, 22)] = true; seen.r17[row(19, 6, 22)] = true; seen.r18[row(20, 6, 22)] = true
   end
   if frame == 700 then
     check(count(seen.foc) >= 5, "item em foco com titulo longo rola: " .. count(seen.foc) .. " versoes")
@@ -32,10 +32,10 @@ emu.addEventCallback(function()
     pressing.up = 3
   end
   if frame == 720 then
-    check(row(19, 6, 22) == "c - faixa com um ", "item que perdeu o foco volta ao comeco: [" .. row(19, 6, 22) .. "]")
+    check(row(21, 6, 22) == "c - faixa com um ", "item que perdeu o foco volta ao comeco: [" .. row(21, 6, 22) .. "]")
     seen.b = {}
   end
-  if frame > 720 and frame < 1000 then seen.b[row(18, 6, 22)] = true end
+  if frame > 720 and frame < 1000 then seen.b[row(20, 6, 22)] = true end
   if frame == 1000 then
     check(count(seen.b) == 1, "item em foco com titulo curto nao rola")
     f:write(fails == 0 and "PASSOU\n" or "FALHOU\n"); f:close(); emu.stop(fails == 0 and 0 or 1)

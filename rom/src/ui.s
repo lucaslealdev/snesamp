@@ -16,8 +16,8 @@
 .exportzp ui_dirty
 
 TEXT_CELLS = 32 * 28
-LIST_ROW   = 17                ; 1a linha da playlist
-LIST_ROWS  = 10
+LIST_ROW   = 19                ; 1a linha da playlist
+LIST_ROWS  = 8
 D_TEXT = 1
 D_GFX  = 2
 D_OAM  = 4
@@ -582,7 +582,7 @@ list_marquee:
 @no:
     rts
 
-; ================================================================ playlist (linhas 17 a 26): "nn. titulo  mm:ss"
+; ================================================================ playlist (linhas 19 a 26): "nn. titulo  mm:ss"
 draw_list_full:
     CLEARROWS LIST_ROW, LIST_ROWS
     stz u_i
@@ -1078,7 +1078,7 @@ ui_init:
     sta u_attr
     TXTPOS 1, 12                ; linha 1: a linha 0 cai no overscan (cortada no Mesen e em TVs)
     PUTLIT s_snesamp
-    TXTPOS 16, 12
+    TXTPOS 17, 12
     PUTLIT s_playlist
     lda #$FF
     sta sig

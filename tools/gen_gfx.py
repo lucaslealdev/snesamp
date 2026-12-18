@@ -98,8 +98,8 @@ inset(8, 22, 248, 90, C_LCD)                      # display (linhas 3 a 10)
 inset(8, 96, 248, 104, C_GROOVE)                  # busca (linha 12)
 raised(6, 110, 90, 130, C_METAL)                  # base dos botoes (linhas 14 e 15)
 inset(126, 113, 194, 119, C_GROOVE)               # volume (colunas 16 a 23, linha 14)
-title_bar(128, 136, 92, 166)                      # barra de titulo da playlist (linha 16, texto "PLAYLIST")
-inset(8, 136, 248, 216, C_LCD)                    # playlist (linhas 17 a 26)
+title_bar(132, 148, 92, 166)                      # barra de titulo da playlist: 16 px com o texto "PLAYLIST" na linha 17 (4 px de folga)
+inset(8, 150, 248, 216, C_LCD)                    # playlist (linhas 19 a 26)
 
 def blank(): return [[0] * 8 for _ in range(8)]
 

@@ -1,4 +1,4 @@
 1:            SNESAMP
 5:   NO TRACKS IN THIS ROM
 14:            VOL          12
-16:            PLAYLIST
+17:            PLAYLIST
