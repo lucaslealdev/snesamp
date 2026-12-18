@@ -45,11 +45,20 @@ $(B)/hirom4.sfc: $(B)/main.o $(B)/ppu.o $(B)/ui.o $(B)/data.o rom/cfg/hirom4.cfg
 
 # testes rapidos (a faixa de 16 kHz do Makefile, 10 s de emulacao)
 test: demo
+	node --test tests/js/*.test.mjs
 	python3 tools/verify_header.py $(B)/hirom4.sfc 0xFFC0
 	FRAMES=600 tools/run_mesen.sh $(B)/hirom4.sfc $(B)/out tests/stream_test.lua
 	EXPECTED=$(B)/expected_screen.txt tools/run_mesen.sh $(B)/demo.sfc $(B)/out tests/screen_test.lua
 	EXPECTED=tests/expected_empty.txt tools/run_mesen.sh $(B)/hirom4.sfc $(B)/out tests/screen_test.lua
 
+# template do site: sem musica (so 1 s de silencio na faixa fixa) + pacote de JS classico em web/dist/site.js
+site:
+	mkdir -p build/site
+	python3 -c "import wave,struct; w=wave.open('build/site/silence.wav','wb'); w.setnchannels(1); w.setsampwidth(2); w.setframerate(16000); w.writeframes(b'\\0'*32000)"
+	python3 $(HOME)/.claude/plugins/marketplaces/snes-skillset/plugins/snes-musica/skills/snes-musica/scripts/brr.py enc build/site/silence.wav build/site/silence.brr --rate 16000
+	$(MAKE) B=build/site BRR=build/site/silence.brr
+	node tools/build_site.mjs build/site/hirom4.sfc build/site/manifest.json
+
 clean:
 	rm -rf $(B)
-.PHONY: all clean test demo
+.PHONY: all clean test demo site

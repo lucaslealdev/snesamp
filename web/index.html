@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SNESAMP - gerador de ROM de player de musica para SNES</title>
+<style>
+  :root { color-scheme: dark; --bg:#14161d; --card:#1e222c; --fg:#e8eaf0; --mut:#8b93a7; --acc:#4cd964; --warn:#ffb020; --err:#ff5a5f; }
+  body { margin:0; font:15px/1.45 system-ui,sans-serif; background:var(--bg); color:var(--fg); }
+  main { max-width:860px; margin:0 auto; padding:24px 16px 64px; }
+  h1 { margin:0 0 4px; font-size:26px; letter-spacing:.5px; } h1 span { color:var(--acc); }
+  p.lead { margin:0 0 20px; color:var(--mut); }
+  .privacy { color:var(--acc); font-weight:600; }
+  #drop { border:2px dashed #3a4052; border-radius:12px; padding:28px; text-align:center; background:var(--card); cursor:pointer; }
+  #drop.over { border-color:var(--acc); background:#1f2a24; }
+  #drop input { display:none; }
+  ul#list { list-style:none; margin:16px 0; padding:0; display:grid; gap:8px; }
+  #list li { background:var(--card); border-radius:10px; padding:10px 12px; display:grid; grid-template-columns:auto 1fr auto auto auto auto auto; gap:8px; align-items:center; }
+  #list li small { grid-column:2 / -1; color:var(--mut); } #list li progress { grid-column:2 / -1; width:100%; }
+  #list input { background:#12141a; color:var(--fg); border:1px solid #3a4052; border-radius:6px; padding:6px 8px; min-width:0; }
+  #list select, button, a#download { background:#2a3040; color:var(--fg); border:1px solid #3a4052; border-radius:6px; padding:6px 10px; font:inherit; }
+  button:disabled { opacity:.4; } .dur { color:var(--mut); font-variant-numeric:tabular-nums; }
+  .err { color:var(--err); } .warn { color:var(--warn); }
+  .opts { display:flex; flex-wrap:wrap; gap:16px; align-items:center; margin:12px 0; color:var(--mut); }
+  #meter { padding:12px; background:var(--card); border-radius:10px; }
+  #generate { background:var(--acc); color:#08210f; font-weight:700; border:0; padding:10px 22px; font-size:16px; }
+  a#download { display:inline-block; text-decoration:none; background:#2f6fed; border:0; font-weight:700; margin-left:8px; }
+  footer { margin-top:32px; color:var(--mut); font-size:13px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>SNES<span>AMP</span></h1>
+  <p class="lead">Solte suas músicas e baixe uma ROM <code>.sfc</code> de SNES com um player estilo Winamp.</p>
+  <p class="privacy">Nenhum arquivo sai do seu computador: tudo é processado aqui, no navegador.</p>
+
+  <label id="drop">
+    <input id="files" type="file" accept="audio/*,.mp3,.ogg,.wav,.flac,.m4a,.aac,.opus" multiple>
+    Arraste arquivos de áudio aqui ou clique para escolher
+  </label>
+
+  <ul id="list"></ul>
+
+  <div class="opts">
+    <label>Tamanho da ROM
+      <select id="size"><option value="hirom4">4 MB (compatível com tudo)</option><option disabled>8 MB ExHiROM (em breve)</option></select>
+    </label>
+    <label>Pré-ênfase
+      <select id="preemph"><option value="off">desligada</option><option value="soft">suave</option><option value="strong">forte</option></select>
+    </label>
+    <label><input id="normalize" type="checkbox" checked> normalizar volume</label>
+    <label><input id="spectrum" type="checkbox" checked> espectro (usa ROM)</label>
+  </div>
+
+  <div id="meter"></div>
+  <p><button id="generate" type="button" disabled>Gerar ROM</button><a id="download" hidden>Baixar snesamp.sfc</a></p>
+  <p id="log"></p>
+  <pre id="selftest"></pre>
+
+  <footer>
+    O gerador roda localmente; você é responsável pelos arquivos que envia. A ROM contém apenas o player e a música que você escolheu: não a publique se a música não for sua.
+    Testado em emulador (Mesen2); hardware real e flashcarts não foram validados.
+  </footer>
+</main>
+<script src="dist/site.js"></script>
+</body>
+</html>

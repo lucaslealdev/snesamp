@@ -1,0 +1,51 @@
+#!/usr/bin/env node
+// Gerador de ROM em linha de comando (mesmo codigo do site). Decodifica com ffmpeg (so aqui; o site usa decodeAudioData).
+// Uso: node tools/make_rom.mjs saida.sfc arq1.mp3 [arq2 ...] [--pitch 0x800] [--preemph off|soft|strong] [--no-spectrum] [--template build/hirom4.sfc --manifest build/manifest.json]
+import { readFileSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { basename } from "node:path";
+import { processTrack } from "../web/js/pipeline.js";
+import { buildRom } from "../web/js/rom.js";
+import { fit, budgetOf, PITCHES, fmtRate } from "../web/js/fit.js";
+import { parseId3, displayTitle } from "../web/js/id3.js";
+
+const args = process.argv.slice(2), files = [], opt = { preemph: "off", spectrum: true, template: "build/hirom4.sfc", manifest: "build/manifest.json" };
+for (let i = 0; i < args.length; i++) {
+  if (args[i] === "--pitch") opt.pitch = Number(args[++i]);
+  else if (args[i] === "--preemph") opt.preemph = args[++i];
+  else if (args[i] === "--no-spectrum") opt.spectrum = false;
+  else if (args[i] === "--template") opt.template = args[++i];
+  else if (args[i] === "--manifest") opt.manifest = args[++i];
+  else files.push(args[i]);
+}
+const out = files.shift();
+if (!out || !files.length) { console.error("uso: make_rom.mjs saida.sfc arquivos... [--pitch N] [--preemph off|soft|strong] [--no-spectrum]"); process.exit(2); }
+
+const manifest = JSON.parse(readFileSync(opt.manifest, "utf8"));
+const tpl = { bytes: new Uint8Array(readFileSync(opt.template)), manifest };
+
+function decode(path) {                                   // PCM float32 estereo na taxa de origem (ffmpeg faz a conversao)
+  const probe = JSON.parse(execFileSync("ffprobe", ["-v", "error", "-select_streams", "a:0", "-show_entries", "stream=sample_rate", "-of", "json", path]).toString());
+  const rate = Number(probe.streams[0].sample_rate);
+  const raw = execFileSync("ffmpeg", ["-v", "error", "-i", path, "-f", "f32le", "-ac", "2", "-ar", String(rate), "-"], { maxBuffer: 1 << 30 });
+  const f = new Float32Array(raw.buffer, raw.byteOffset, raw.length / 4);
+  const mono = new Float64Array(f.length / 2);
+  for (let i = 0; i < mono.length; i++) mono[i] = ((f[2 * i] + f[2 * i + 1]) / 2) * 32768;
+  return { mono, rate };
+}
+
+const inputs = files.map((p) => {
+  const d = decode(p), tags = parseId3(new Uint8Array(readFileSync(p).subarray(0, 1 << 16)));
+  return { ...d, title: displayTitle(tags, basename(p)), sec: d.mono.length / d.rate };
+});
+const budget = budgetOf(manifest, manifest.romSize);
+const plan = opt.pitch ? { pitches: inputs.map(() => opt.pitch) } : fit(inputs.map((t) => ({ sec: t.sec })), budget, opt.spectrum);
+if (!plan) { console.error("nem a menor taxa (6 kHz) cabe: remova faixas"); process.exit(1); }
+const tracks = inputs.map((t, i) => {
+  const r = processTrack(t.mono, t.rate, { pitch: plan.pitches[i], preemph: opt.preemph, spectrum: opt.spectrum }, () => {});
+  console.log(`${t.title}: ${fmtRate(r.pitch)}, ${(r.brr.length / 1024).toFixed(0)} KB de BRR, limite ${r.limit}, estouros ${r.gaussOverflows}`);
+  return { title: t.title, brr: r.brr, spectrum: r.spectrum, pitch: r.pitch, durationS: r.durationS };
+});
+const rom = buildRom(tpl, tracks);
+writeFileSync(out, rom);
+console.log(`${out}: ${rom.length >> 20} MB, ${tracks.length} faixa(s)`);

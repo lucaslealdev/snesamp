@@ -2,7 +2,7 @@
 .p816
 .smart +
 .include "hw.inc"
-.import init_ppu, load_text_screen, draw_track_list
+.import init_ppu, load_text_screen, draw_track_list, track_info, track_table
 .include "stream.inc"           ; TRACK_BLOCKS, TRACK_PITCH, TRACK_END_BANK, TRACK_END_LO
 
 DRV_ADDR   = $0300
@@ -23,6 +23,10 @@ r_hi:      .res 1
 r_chk:     .res 1
 sent:      .res 1
 warm:      .res 1
+trk_start: .res 3               ; 1o bloco da faixa (24 bits, endereco CPU)
+trk_blocks: .res 3              ; quantidade de blocos
+left:      .res 3               ; blocos que faltam para o fim da faixa
+trk_pitch: .res 2
 
 .segment "BSS"
 mark:      .res 1               ; $5A = chegou ao laco principal
@@ -71,6 +75,7 @@ reset:
     jsr init_ppu
     jsr draw_track_list
     jsr load_text_screen
+    jsr init_track
     jsr upload_driver
     rep #$20
     lda #$FFFF
@@ -209,26 +214,66 @@ send_block:
     inc wtotal
     inc total_sent
     sep #$20
-    lda src+2
-    cmp #(STREAM_BANK + TRACK_END_BANK)
+    rep #$20
+    lda left
+    sec
+    sbc #1
+    sta left
+    sep #$20
+    lda left+2
+    sbc #0                      ; o vai-um do sbc de 16 bits sobrevive ao sep
+    sta left+2
     bne @ret
     rep #$20
-    lda src
-    cmp #TRACK_END_LO
-    sep #$20
+    lda left
+    sep #$20                    ; Z = (left == 0)
     bne @ret
-    jsr reset_src
+    jsr reset_src               ; fim da faixa: volta ao inicio (emenda sem silencio; a fila de faixas e da etapa 5)
     rep #$20
     inc loops
     sep #$20
 @ret:
     rts
 
-reset_src:
-    lda #STREAM_BANK
-    sta src+2
+; carrega a faixa 0 da tabela do gerador; sem tabela (template), usa a faixa fixa embutida
+init_track:
+    lda f:track_info+5
+    beq @fixed
+    ldx #0
+@c: lda f:track_table,x
+    sta trk_start,x             ; +0..+2 endereco, +3..+5 blocos
+    inx
+    cpx #6
+    bne @c
     rep #$20
-    stz src
+    lda f:track_table+6
+    sta trk_pitch
+    sep #$20
+    rts
+@fixed:
+    lda #STREAM_BANK
+    sta trk_start+2
+    rep #$20
+    stz trk_start
+    lda #.loword(TRACK_BLOCKS)
+    sta trk_blocks
+    lda #TRACK_PITCH
+    sta trk_pitch
+    sep #$20
+    lda #^TRACK_BLOCKS
+    sta trk_blocks+2
+    rts
+
+reset_src:
+    lda trk_start+2
+    sta src+2
+    lda trk_blocks+2
+    sta left+2
+    rep #$20
+    lda trk_start
+    sta src
+    lda trk_blocks
+    sta left
     sep #$20
     rts
 
@@ -236,7 +281,7 @@ reset_src:
 start_stream:
     jsr reset_src
     lda #1
-    ldx #TRACK_PITCH
+    ldx trk_pitch
     jsr send_cmd                ; RESTART
     rep #$20
     stz wtotal

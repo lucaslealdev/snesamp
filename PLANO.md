@@ -500,6 +500,30 @@ const url = URL.createObjectURL(new Blob([rom], { type: 'application/octet-strea
 
 ---
 
+### 4.11 Resultado da etapa 4 (implementada)
+
+Código em `web/js/`: `brr.js`, `dsp.js` (mono, reamostragem, limitador, checagem da gaussiana), `gauss.js` (tabela exata do DSP), `preemph.js`, `pipeline.js` (uma faixa), `fit.js`, `spectrum.js`, `id3.js`, `rom.js` (alocador, tabela, checksum), `brr.worker.js`, `app.js`, `web/index.html`. Ferramentas: `tools/build_site.mjs` (empacota tudo em `web/dist/site.js`), `tools/make_rom.mjs` (mesmo código, linha de comando), `tools/browser_generate.mjs` e `browser_selftest.mjs` (usam o site de verdade num navegador headless por CDP), `tools/rom_info.py`. `make site` gera o template sem música e o pacote do site; `make test` roda também `node --test tests/js`.
+
+**VALIDADO**:
+- **BRR do JS == `brr.py`, byte a byte**, nos 3 fixtures de 32 kHz (seno, varredura que usa os 4 filtros, música de 30 s). 30 s codificam em 1,5 s no Node (o Python leva ~2 min). O encoder não tem antevisão (`--look 1`).
+- **ROM do JS == ROM do `inject_table.py`, byte a byte**, com 4 faixas, espectro e títulos com acentos. Releitura dos blocos e do espectro idêntica; nenhum bloco cruza banco; checksum e complemento conferem; ROM cheia e mais de 99 faixas dão erro.
+- Reamostragem (SNR > 40 dB em 32→12 kHz; 7 kHz não dobra para 1 kHz ao ir de 44,1 para 8 kHz), limitador, pré-ênfase (ganho DC 1), estouro da gaussiana, FFT e espectro, ID3 v2.3/v2.4 (Latin-1, UTF-16, UTF-8), auto-ajuste (3 min, 15 min, 20 min que não cabem, 30 faixas de 30 s, faixa travada, sem espectro).
+- **Ponta a ponta no emulador**: 3 MP3 (com ID3) → `make_rom.mjs` → Mesen2: a lista mostra os 3 títulos e durações, o anel da ARAM contém os blocos da faixa 0 sem diferença e o player toca 30 s sem subfluxo. Depois, o **site de verdade** (Brave headless, `file://`): escolher 3 arquivos (dois MP3 de teste e `digitando.mp3`), a decodificação pelo `decodeAudioData`, o medidor, a geração em workers e o download. A ROM baixada passou nos mesmos testes do Mesen2 (60 s a 22 kHz, 0 subfluxos, folga mínima 972).
+
+**Mudanças em relação ao esboço**:
+1. **Reamostragem própria** (sinc com janela de Kaiser, em `dsp.js`) em vez de `OfflineAudioContext`: roda no worker e no Node, dá o mesmo resultado nos dois e é testável. O `decodeAudioData` já devolve o áudio na taxa do contexto do navegador, então há uma reamostragem do navegador antes da nossa quando o arquivo tem outra taxa.
+2. **O site é um único script clássico** (`web/dist/site.js`, 218 KB) com o worker embutido como texto (Blob URL): módulos ES e workers por arquivo são bloqueados pelo Chrome em `file://`. O template embutido guarda só os primeiros 128 KB (o resto é `$FF`; o build confere).
+3. **O template do site não tem música**: a faixa fixa do template é 1 s de silêncio. O player passou a tocar a **faixa 0 da tabela** (blocos, pitch, volta ao início no fim) quando a tabela tem faixas.
+4. **Pré-ênfase**: o FIR é o mesmo para todas as taxas (a resposta da gaussiana, relativa à taxa da amostra, não depende do pitch); há duas intensidades (4 e 9 dB) de `dsp_model.py preemph_fir`. Nenhuma foi ouvida.
+5. **Normalização**: pico em 30000 antes do limitador (opção do site). O loudness por LUFS fica para a etapa 8.3.
+6. **D10 aplicado**: o modo automático nunca passa de 16 kHz (`AUTO_MAX_PITCH`); taxas maiores só pela escolha manual da faixa.
+7. **Espectro**: 8 B por quadro, 30 quadros/s, alocado logo depois do BRR de cada faixa (alinhado a 8 B). O player ainda não o lê (etapa 5.5/6). As barras acima do Nyquist da taxa ficam vazias (a 16 kHz, só 8 kHz de banda); revisar na etapa 6.
+8. O manifesto ganhou `cpuBase`, `recordSize`, `titleSize`, `blocksPerBank`, `blockSize`, `bankSize`; o JS não tem nenhum endereço escrito à mão.
+
+**NÃO VALIDADO**: nada foi ouvido (as ROMs geradas pelo site só passaram nos testes automáticos; a qualidade com e sem pré-ênfase é decisão da etapa 8); navegadores além do Brave/Chromium headless (Firefox, Safari); ROM de 8 MB (etapa 7); arrastar para reordenar a lista e a edição de título só foram exercitados pela construção do DOM, não por cliques; arquivos que o `decodeAudioData` não abre mostram erro, mas isso não foi testado; tempo de geração de ROMs grandes no navegador (a de 3 faixas, 4 min, levou poucos segundos no headless); a CPU do 65816 a 22 kHz não foi medida (a conta é da 6.7).
+
+---
+
 ## Etapa 5 — Player na ROM (lógica)
 
 ### 5.1 Máquina de estados
