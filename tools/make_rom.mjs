@@ -46,7 +46,7 @@ const inputs = files.map((p) => {
 const req = inputs.map((t) => ({ sec: t.sec }));
 const budget = budgetOf(manifest, req, opt.spectrum);
 const plan = opt.pitches ? { pitches: inputs.map((_, i) => opt.pitches[i % opt.pitches.length]) } : opt.pitch ? { pitches: inputs.map(() => opt.pitch) } : fit(req, budget, opt.spectrum);
-if (!plan) { console.error("nem a menor taxa (6 kHz) cabe: remova faixas"); process.exit(1); }
+if (!plan) { console.error("nem 8 kHz cabe: remova faixas, use --size 8 ou force uma taxa menor com --pitches"); process.exit(1); }
 const tracks = inputs.map((t, i) => {
   const r = processTrack(t.mono, t.rate, { pitch: plan.pitches[i], preemph: opt.preemph, normalize: opt.normalize, spectrum: opt.spectrum }, () => {});
   console.log(`${t.title}: ${fmtRate(r.pitch)}, ${(r.brr.length / 1024).toFixed(0)} KB de BRR, pre-enfase ${r.preemph}, ${r.normalize === "lufs" ? `${r.lufsIn.toFixed(1)} LUFS ${r.gainDb >= 0 ? "+" : ""}${r.gainDb.toFixed(1)} dB` : r.normalize}, limite ${r.limit}, estouros ${r.gaussOverflows}`);

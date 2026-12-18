@@ -46,20 +46,21 @@ test("mixToMono faz a media dos canais na escala int16", () => {
 });
 
 const m4 = { dataStart: 0x10000, romSize: 4 << 20 }, B4 = budgetOf(m4);
-test("fit: 3 min a 32 kHz, 5 min a 22 kHz (D10); 15 min so a 6 kHz; 20 min nao cabem; 30 faixas de 30 s", () => {
+test("fit: 3 min a 32 kHz, 5 min a 22 kHz (D10); piso automatico de 8 kHz; 30 faixas de 30 s", () => {
   assert.equal(fit([{ sec: 180 }], B4).pitches[0], 0x1000);
   assert.equal(fit([{ sec: 300 }], B4).pitches[0], 0xB00);                      // 32 kHz nao cabe: 22 kHz
   assert.equal(fit([{ sec: 400 }], B4).pitches[0], 0x800);                      // 22 tambem nao: 16 kHz
   assert.equal(fit([{ sec: 180, pitch: 0x400 }], B4).pitches[0], 0x400);       // taxa manual e respeitada
-  assert.equal(fit([{ sec: 900 }], B4).pitches[0], 0x300);
-  assert.equal(fit([{ sec: 1200 }], B4), null);
-  assert.equal(fit(Array.from({ length: 30 }, () => ({ sec: 30 })), B4).pitches[0], 0x300);
-  assert.deepEqual(fit([{ sec: 900 }], B4).warn, [0]);                 // abaixo de 8 kHz: aviso
+  assert.equal(fit([{ sec: 800 }], B4).pitches[0], 0x400);             // 13 min: 8 kHz
+  assert.equal(fit([{ sec: 1000 }], B4), null);                         // 6 kHz caberia, mas nao entra no automatico
+  assert.equal(fit([{ sec: 1000, pitch: 0x300 }], B4).pitches[0], 0x300);   // manual pode
+  assert.deepEqual(fit([{ sec: 1000, pitch: 0x300 }], B4).warn, [0]);  // abaixo de 8 kHz: aviso
+  assert.equal(fit(Array.from({ length: 30 }, () => ({ sec: 25 })), B4).pitches[0], 0x400);
 });
 test("fit: sem espectro libera ROM; faixa travada fica, as outras rebaixam; custo >= bytes reais", () => {
-  const sem = fit([{ sec: 900 }, { sec: 100 }], B4, false), com = fit([{ sec: 900 }, { sec: 100 }], B4, true);
+  const sem = fit([{ sec: 700 }, { sec: 100 }], B4, false), com = fit([{ sec: 700 }, { sec: 100 }], B4, true);
   assert.ok(sem.total < com.total);
-  const lock = fit([{ sec: 300, pitch: 0x800 }, { sec: 300 }], B4);   // 300 s a 16 kHz = 2,7 MB; o resto rebaixa
+  const lock = fit([{ sec: 250, pitch: 0x800 }, { sec: 300 }], B4);   // 250 s a 16 kHz = 2,25 MB; o resto rebaixa
   assert.equal(lock.pitches[0], 0x800);
   assert.ok(lock.pitches[1] < 0x800);
   assert.ok(trackCost(30, 0x800, false) >= brrBytes(30, 0x800));

@@ -127,7 +127,7 @@ function render() {
     meter.textContent = "Nenhuma faixa ainda. Arraste MP3, OGG, WAV, FLAC ou M4A para a caixa acima; o medidor mostra quanto da ROM cada faixa ocupa.";
   } else if (!p.fit) {
     meter.className = "err";
-    meter.textContent = `Nao cabe: ${minutes(p.ok.map((i) => ({ sec: i.sec }))).toFixed(1)} min nem a 6 kHz em ${fmtMB(p.budget)}. Remova faixas${state.size === "hirom4" ? " ou escolha 8 MB" : ""}.`;
+    meter.textContent = `Nao cabe: ${minutes(p.ok.map((i) => ({ sec: i.sec }))).toFixed(1)} min nem a 8 kHz em ${fmtMB(p.budget)} (6 kHz so escolhendo a taxa na faixa, com perda de qualidade). Remova faixas${state.size === "hirom4" ? " ou escolha 8 MB" : ""}.`;
   } else {
     meter.className = p.fit.warn.length ? "warn" : "";
     const pct = (p.fit.total / p.budget) * 100;

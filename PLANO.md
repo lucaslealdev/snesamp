@@ -782,7 +782,18 @@ Código: `rom/cfg/exhirom8.cfg`, `rom/src/hdr_exhirom8.s` (cabeçalho, vetores e
 - Pré-ênfase **"automática"**, que vira o novo padrão do site: forte até 16 kHz, suave acima (`autoPreemph` em `web/js/pipeline.js`). As opções manuais continuam.
 - **Normalização por LUFS** (8.3), porque a por pico deixava as versões com pré-ênfase até 3,4 dB mais baixas. Todas as faixas vão a **-14 LUFS**, com +3 dB até 8 kHz e +1,5 dB a 11 kHz pela regra de percepção da skill [ESTIMADO, não ouvido] e ganho máximo de +24 dB. O limitador segura os picos. O LUFS do JS bate com o `loudness.py` (±0,01). Teste: duas faixas com 18 dB de diferença saem a 0,5 LU uma da outra. "Por pico" continua no `make_rom.mjs --normalize peak`.
 
-**Rodada 2** (`build/ab2/escolha.html`, digitando 1:40-2:05, gerada pelo pipeline novo): suave × forte a 16, 8 e 32 kHz; desligada × suave × forte a 22 kHz; e o piso, com 11 contra 6 e 11 contra 8 kHz (com observação). **Aguardando o relatório.**
+**Rodada 2** (`build/ab2/escolha.html`, digitando 1:40-2:05, gerada pelo pipeline novo). Escolhas: 16 kHz forte > suave; 8 kHz suave = forte; 22 kHz suave > desligada e suave = forte; 32 kHz suave = forte; 11 kHz > 6 kHz; 11 kHz = 8 kHz. Nenhuma observação escrita.
+
+**Decisões finais da etapa 8** (o relatório decidiu; nos empates fica a escolha anterior):
+- **Pré-ênfase automática** (padrão do site): **forte até 16 kHz, suave em 22 e 32 kHz**. A suave ganhou da desligada a 22 e a 32 kHz, e a forte empatou nas duas.
+- **Piso do automático: 8 kHz** (`AUTO_MIN_PITCH`): 8 kHz empatou com 11 kHz e 6 kHz perdeu. Se nem 8 kHz couber, o site diz que não cabe e sugere 8 MB ou remover faixas. 6 kHz continua disponível só escolhendo a taxa na faixa, com o aviso de som abafado. Esta é a minha leitura do "6 kHz perdeu", já que não houve observação; a mudança é de uma linha se o usuário quiser 6 kHz de volta no automático.
+- **Taxas do automático**: 32 → 22 → 16 → 11 → 8 kHz (D10 + piso).
+- **Volume**: LUFS a -14, com o ajuste perceptivo nas taxas baixas (ver acima).
+- **8.4 Fim de faixa**: rampa de 50 ms até zero no fim de cada faixa (no pipeline, depois do ganho), para a troca no mesmo anel não estalar.
+
+**VALIDADO**: 26 testes de unidade (LUFS, normalização, pré-ênfase automática, piso, rampa), `make test` completo no Mesen2 e o site regerado. **Ouvido**: as escolhas acima, nos trechos da `digitando` renderizados pelo modelo do DSP (`dsp_model.py render`), num navegador. **NÃO VALIDADO**: outras músicas (só a `digitando` foi ouvida); o +3 dB perceptivo das taxas baixas (não ouvido isolado); a ROM no hardware ou com saída real do emulador (foi ouvida a simulação do DSP, que reproduziu o Mesen com SNR de 63 a 78 dB num port real, segundo a skill).
+
+**Pronto** (critério da etapa): o usuário aprovou os padrões de taxa e pré-ênfase depois de ouvir.
 
 ---
 

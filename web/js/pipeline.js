@@ -38,6 +38,8 @@ export function processTrack(mono, srcRate, opts, onProgress = () => {}) {
     else if (peakIn > 0) gainDb = 20 * Math.log10(NORMALIZE_PEAK / peakIn);      // curto demais para medir: usa o pico
   }
   if (gainDb) { const g = 10 ** (gainDb / 20); for (let i = 0; i < x.length; i++) x[i] *= g; }
+  // fim da faixa: rampa de 50 ms ate zero (8.4): a troca para a faixa seguinte no mesmo anel nao estala
+  { const n = Math.min(x.length, Math.round(rate * 0.05)); for (let i = 0; i < n; i++) x[x.length - n + i] *= (n - 1 - i) / n; }
   onProgress(0.3);
   // limitador de pico; se a gaussiana estourar, baixa o limite em passos de 100 (regra de snes-musica, brr.md)
   let L = 32000, y, brr, over = 0;

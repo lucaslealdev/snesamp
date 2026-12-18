@@ -4,8 +4,10 @@ export const rateOf = (p) => (p * 32000) / 4096;
 export const SPECTRUM_FPS = 30;
 export const WARN_BELOW_PITCH = 0x400;              // abaixo de 8 kHz: aviso
 // D10 (PLANO.md, revisada na etapa 6.7 com a CPU medida): o automatico tenta 32 kHz; se nao couber, 22 kHz; depois desce
-// (16, 11, 8, 6 kHz) ate caber. Todas as faixas automaticas ficam na mesma taxa.
+// (16, 11, 8 kHz) ate caber; 6 kHz nao entra no automatico (AUTO_MIN_PITCH). Todas as faixas automaticas ficam na mesma taxa.
 export const AUTO_MAX_PITCH = 0x1000;
+// Piso do automatico (etapa 8, A/B rodada 2: 8 kHz empatou com 11 kHz; 6 kHz perdeu). 6 kHz so por escolha manual da faixa.
+export const AUTO_MIN_PITCH = 0x400;
 
 /** Bytes de BRR de uma faixa de `sec` segundos no pitch p (mesma conta do codificador: ceil(amostras/16) blocos de 9 B). */
 export const brrBytes = (sec, p) => Math.ceil(Math.round(sec * rateOf(p)) / 16) * 9;
@@ -38,7 +40,7 @@ export function budgetOf(m, tracks = [], withSpectrum = true) {
  */
 export function fit(tracks, budget, withSpectrum = true) {
   const costOf = (p) => tracks.reduce((a, t) => a + trackCost(t.sec, t.pitch || p, withSpectrum), 0);
-  for (const p of PITCHES.filter((q) => q <= AUTO_MAX_PITCH).reverse()) {
+  for (const p of PITCHES.filter((q) => q <= AUTO_MAX_PITCH && q >= AUTO_MIN_PITCH).reverse()) {
     const total = costOf(p);
     if (total <= budget) {
       const pitches = tracks.map((t) => t.pitch || p);
