@@ -102,3 +102,14 @@ test("ID3: v2.3 Latin-1 e UTF-16, v2.4 UTF-8, sem tag -> nome do arquivo", () =>
   assert.equal(displayTitle(parseId3(new Uint8Array(100)), "meu som.final.mp3"), "meu som.final");
   assert.deepEqual(parseId3(new Uint8Array(3)), { title: "", artist: "", album: "" });
 });
+
+import { keyEveryFor, blocksPerSec } from "../../web/js/fit.js";
+test("keyframes: bloco b % keyEvery == 0 usa so o filtro 0; sem keyEvery a saida e a de antes", () => {
+  const x = Float64Array.from({ length: 16 * 300 }, (_, i) => 12000 * Math.sin(i * 0.05) + 3000 * Math.sin(i * 0.9));
+  const kf = encodeBrr(x, undefined, 64), sem = encodeBrr(x);
+  for (let b = 0; b < 300; b++) if (b % 64 === 0) assert.equal((kf[b * 9] >> 2) & 3, 0, `bloco ${b}`);
+  assert.ok([...Array(300).keys()].some((b) => b % 64 && ((sem[b * 9] >> 2) & 3) !== 0));
+  assert.deepEqual(encodeBrr(x, undefined, 0), sem);
+  assert.deepEqual([0x300, 0x400, 0x580, 0x800, 0xB00, 0x1000].map(keyEveryFor), [128, 128, 256, 256, 512, 512]);
+  assert.equal(blocksPerSec(0x800), 1000);
+});

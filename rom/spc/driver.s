@@ -4,7 +4,8 @@
 ;   byte0 bit7 = 0: pacote de DADOS, 3 bytes de BRR para o anel (3 pacotes = 1 bloco de 9 bytes)
 ;   byte0 bit7 = 1: pacote de COMANDO: porta1 = comando, porta2/3 = argumento (lo/hi)
 ;   o byte0 muda a cada pacote (contador de 7 bits); o SPC700 ecoa o byte em $F4 quando terminou.
-; Comandos: 1 RESTART(pitch)  2 PLAY  3 STOP  4 PITCH(pitch)
+; Comandos: 1 RESTART(pitch)  2 PLAY  3 STOP  4 PITCH(pitch)  5 VOL(0..127)  6 MARK(pitch): empilha (wtotal, pitch):
+;   quando o DSP chega a esse bloco o driver troca o pitch (pitch 0 = para: fim da playlist). Fila de 8, esvaziada pelo RESTART.
 ; SPC700 -> 65816:
 ;   $F4 = eco, $F5 = rtotal lo, $F6 = (rtotal hi & $0F) | flags<<4, $F7 = $F5 ^ $F6 ^ $5A
 ;   flags: bit4 = underrun (parou sozinho), bit5 = tocando
@@ -38,6 +39,12 @@ base $0300
 !tmp2      = $12
 !RING_END  = (!RING+(!RING_BLK*9))
 !RING_LAST = (!RING+((!RING_BLK-1)*9))
+!qhead     = $19            ; fila de marcadores: indices em bytes (passo 4, 0..$1C)
+!qtail     = $1A
+!mk        = $1B            ; marcador sendo testado (wtotal 16 bits)
+!mkp       = $1D            ; (pitch 16 bits)
+!ending    = $1F            ; 1 = o marcador de fim ja foi enfileirado: o fim dos dados nao e subfluxo
+!QUEUE     = $0220          ; 8 entradas de 4 bytes: wtotal lo/hi, pitch lo/hi (dentro da pagina do DIR, depois da entrada 0)
 !dspaddr   = $F2
 !dspdata   = $F3
 
@@ -51,7 +58,7 @@ start:
     mov sp, x
     ; zera a pagina zero do driver
     mov a, #$00
-    mov x, #$18
+    mov x, #$20
 .clr:
     mov $00+x, a
     dec x
@@ -185,13 +192,29 @@ cmd:
     mov x, $F6
     mov y, $F7
     cmp a, #1
-    beq c_restart
+    bne +
+    jmp c_restart
++:
     cmp a, #2
-    beq c_play
+    bne +
+    jmp c_play
++:
     cmp a, #3
-    beq c_stop
+    bne +
+    jmp c_stop
++:
     cmp a, #4
-    beq c_pitch
+    bne +
+    jmp c_pitch
++:
+    cmp a, #5
+    bne +
+    jmp c_vol
++:
+    cmp a, #6
+    bne +
+    jmp c_mark
++:
     jmp ack
 c_restart:
     mov !pitch, x
@@ -205,8 +228,41 @@ c_restart:
     mov !wtotal+1, a
     mov !rtotal, a
     mov !rtotal+1, a
+    mov !qhead, a
+    mov !qtail, a
+    mov !ending, a
     movw ya, !ringbase
     movw !wp, ya
+    jmp ack
+c_vol:
+    mov !dspaddr, #$0C
+    mov !dspdata, x
+    mov !dspaddr, #$1C
+    mov !dspdata, x
+    jmp ack
+c_mark:
+    mov !tmp, x
+    mov !tmp2, y
+    mov a, x
+    or a, !tmp2
+    bne .mq
+    mov !ending, #1
+.mq:
+    mov a, !qtail
+    mov x, a
+    mov a, !wtotal
+    mov !QUEUE+0+x, a
+    mov a, !wtotal+1
+    mov !QUEUE+1+x, a
+    mov a, !tmp
+    mov !QUEUE+2+x, a
+    mov a, !tmp2
+    mov !QUEUE+3+x, a
+    mov a, x
+    clrc
+    adc a, #4
+    and a, #$1F
+    mov !qtail, a
     jmp ack
 c_pitch:
     mov !pitch, x
@@ -238,13 +294,16 @@ c_stop:
     mov !dspaddr, #$5C
     mov !dspdata, #$01
     mov !playing, #0
+    mov !uflag, #0
     jmp ack
 
 ; ---- tique do timer 0 (A = tiques acumulados, 1..15)
 tick:
     mov !ticks, a
     mov a, !playing
-    beq .report
+    bne .pl
+    jmp .report
+.pl:
 .t1:
     movw ya, !acc
     addw ya, !pitch
@@ -260,7 +319,51 @@ tick:
 .nc:
     dec !ticks
     bne .t1
-    ; folga = wtotal - rtotal (com sinal); < MINFILL -> silencia
+    ; marcadores de troca de pitch / fim: o DSP ja passou do bloco marcado (rtotal >= wtotal do marcador)?
+.mk:
+    mov a, !qhead
+    cmp a, !qtail
+    beq .nomk
+    mov x, a
+    mov a, !QUEUE+0+x
+    mov !mk, a
+    mov a, !QUEUE+1+x
+    mov !mk+1, a
+    movw ya, !rtotal
+    subw ya, !mk
+    bmi .nomk                   ; rtotal < marcador
+    mov a, !QUEUE+2+x
+    mov !mkp, a
+    mov a, !QUEUE+3+x
+    mov !mkp+1, a
+    mov a, x
+    clrc
+    adc a, #4
+    and a, #$1F
+    mov !qhead, a
+    mov a, !mkp
+    or a, !mkp+1
+    beq .endpl                  ; pitch 0: fim da playlist, para
+    mov a, !mkp
+    mov !pitch, a
+    mov a, !mkp+1
+    mov !pitch+1, a
+    mov !dspaddr, #$02
+    mov !dspdata, !pitch
+    mov !dspaddr, #$03
+    mov !dspdata, !pitch+1
+    bra .mk
+.endpl:
+    mov !dspaddr, #$5C
+    mov !dspdata, #$01
+    mov !playing, #0
+    jmp .report
+.nomk:
+    ; folga = wtotal - rtotal (com sinal); < MINFILL -> silencia (nao no fim da playlist: la os dados acabam de proposito)
+    mov a, !ending
+    beq .chk
+    jmp .report
+.chk:
     movw ya, !wtotal
     subw ya, !rtotal
     bmi .under                  ; N = bit 15 do resultado (YA)

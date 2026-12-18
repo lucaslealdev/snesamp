@@ -74,6 +74,7 @@ def build(rom, m, tracks):
         o = m["titleTable"] + i * m["titleSize"]
         rom[o:o + m["titleSize"]] = title_bytes(t["title"], m["titleSize"])
     rom[m["infoBlock"] + 5] = len(tracks)
+    rom[m["infoBlock"] + 8:m["infoBlock"] + 10] = struct.pack("<H", 0xACE1)      # semente do embaralhamento (rom.js DEFAULT_SEED)
     fix(rom, m["headerOffset"])
     return bytes(rom)
 
@@ -103,13 +104,18 @@ def read_tracks(rom, m):
     return out
 
 def screen_lines(tracks):
-    """Texto esperado nas linhas da tela (colunas 0-31), como o 65816 desenha (ui.s)."""
-    lines = {1: " SNESAMP - TRACK LIST"}
+    """Texto esperado na tela logo depois de ligar (parado, cursor na faixa 0, volume 12, modo OFF), como o 65816 desenha (ui.s)."""
+    clean = lambda t: "".join(c if 32 <= ord(c) < 127 else "?" for c in t)
+    lines = {1: (" SNESAMP").ljust(25) + "VOL 12"}
     if not tracks:
-        lines[3] = " NO TRACKS IN THIS ROM"
+        lines[2] = " NO TRACKS IN THIS ROM"
+        return lines
+    t0 = tracks[0]
+    lines[2] = f" STOP  {1:02d} {clean(t0['title'])[:22]}"
+    lines[3] = (f" 00:00 / {t0['duration_s'] // 60:02d}:{t0['duration_s'] % 60:02d}").ljust(18) + "MODE:OFF"
     for i, t in enumerate(tracks[:20]):
-        ttl = "".join(c if 32 <= ord(c) < 127 else "?" for c in t["title"])[:22]
-        lines[3 + i] = f" {i + 1:02d} {ttl:<22} {t['duration_s'] // 60:02d}:{t['duration_s'] % 60:02d}"
+        ttl = clean(t["title"])[:21]
+        lines[5 + i] = f"{'>' if i == 0 else ' '} {i + 1:02d} {ttl:<21} {t['duration_s'] // 60:02d}:{t['duration_s'] % 60:02d}"
     return lines
 
 if __name__ == "__main__":

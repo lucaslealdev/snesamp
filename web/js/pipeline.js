@@ -4,7 +4,7 @@ import { resample, limitPeak, peakOf, gaussOverflows } from "./dsp.js";
 import { applyFir, PREEMPH } from "./preemph.js";
 import { encodeBrr, decodeBrr } from "./brr.js";
 import { spectrum as makeSpectrum } from "./spectrum.js";
-import { rateOf } from "./fit.js";
+import { rateOf, keyEveryFor } from "./fit.js";
 
 export const NORMALIZE_PEAK = 30000;      // pico alvo antes do limitador (sobra margem para a pre-enfase e a gaussiana)
 
@@ -14,7 +14,7 @@ export const NORMALIZE_PEAK = 30000;      // pico alvo antes do limitador (sobra
  * {brr, spectrum, pitch, rate, durationS, peakIn, limit, gaussOverflows}.
  */
 export function processTrack(mono, srcRate, opts, onProgress = () => {}) {
-  const pitch = opts.pitch, rate = rateOf(pitch);
+  const pitch = opts.pitch, rate = rateOf(pitch), keyEvery = keyEveryFor(pitch);
   if (!Number.isInteger(rate)) throw new Error("pitch sem taxa inteira: " + pitch);
   onProgress(0.02);
   let x = resample(mono, srcRate, rate);
@@ -30,7 +30,7 @@ export function processTrack(mono, srcRate, opts, onProgress = () => {}) {
   let L = 32000, y, brr, over = 0;
   for (;;) {
     y = limitPeak(x, L);
-    brr = encodeBrr(y, (f) => onProgress(0.3 + 0.55 * f));
+    brr = encodeBrr(y, (f) => onProgress(0.3 + 0.55 * f), keyEvery);
     over = gaussOverflows(decodeBrr(brr), pitch);
     if (over === 0 || L <= 20000) break;
     L -= 100;
@@ -38,5 +38,5 @@ export function processTrack(mono, srcRate, opts, onProgress = () => {}) {
   onProgress(0.9);
   const spec = opts.spectrum === false ? new Uint8Array(0) : makeSpectrum(y, rate);
   onProgress(1);
-  return { brr, spectrum: spec, pitch, rate, durationS: Math.round(mono.length / srcRate), peakIn, limit: L, gaussOverflows: over };
+  return { brr, spectrum: spec, pitch, keyEvery, rate, durationS: Math.round(mono.length / srcRate), peakIn, limit: L, gaussOverflows: over };
 }

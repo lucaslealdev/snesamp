@@ -41,3 +41,8 @@ export function fit(tracks, budget, withSpectrum = true) {
 
 export const minutes = (tracks) => tracks.reduce((a, t) => a + t.sec, 0) / 60;
 export const fmtRate = (p) => `${(rateOf(p) / 1000).toFixed(rateOf(p) % 1000 ? 1 : 0)} kHz`;
+
+/** Blocos por segundo = pitch*125/256 (taxa/16). */
+export const blocksPerSec = (p) => (p * 125) / 256;
+/** Intervalo de keyframes em blocos: a maior potencia de 2 <= 0,5 s (o player faz seek com uma mascara AND). */
+export function keyEveryFor(p) { return 2 ** Math.floor(Math.log2(blocksPerSec(p) / 2)); }

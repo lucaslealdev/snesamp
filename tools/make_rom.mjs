@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Gerador de ROM em linha de comando (mesmo codigo do site). Decodifica com ffmpeg (so aqui; o site usa decodeAudioData).
-// Uso: node tools/make_rom.mjs saida.sfc arq1.mp3 [arq2 ...] [--pitch 0x800] [--preemph off|soft|strong] [--no-spectrum] [--template build/hirom4.sfc --manifest build/manifest.json]
+// Uso: node tools/make_rom.mjs saida.sfc arq1.mp3 [arq2 ...] [--pitch 0x800 | --pitches 0x800,0x400,...] [--skip 2,5 (faixas puladas na playlist, indice a partir de 0)] [--preemph off|soft|strong] [--no-spectrum] [--template build/hirom4.sfc --manifest build/manifest.json]
 import { readFileSync, writeFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { basename } from "node:path";
@@ -12,6 +12,8 @@ import { parseId3, displayTitle } from "../web/js/id3.js";
 const args = process.argv.slice(2), files = [], opt = { preemph: "off", spectrum: true, template: "build/hirom4.sfc", manifest: "build/manifest.json" };
 for (let i = 0; i < args.length; i++) {
   if (args[i] === "--pitch") opt.pitch = Number(args[++i]);
+  else if (args[i] === "--skip") opt.skip = args[++i].split(",").map(Number);
+  else if (args[i] === "--pitches") opt.pitches = args[++i].split(",").map(Number);
   else if (args[i] === "--preemph") opt.preemph = args[++i];
   else if (args[i] === "--no-spectrum") opt.spectrum = false;
   else if (args[i] === "--template") opt.template = args[++i];
@@ -39,12 +41,12 @@ const inputs = files.map((p) => {
   return { ...d, title: displayTitle(tags, basename(p)), sec: d.mono.length / d.rate };
 });
 const budget = budgetOf(manifest, manifest.romSize);
-const plan = opt.pitch ? { pitches: inputs.map(() => opt.pitch) } : fit(inputs.map((t) => ({ sec: t.sec })), budget, opt.spectrum);
+const plan = opt.pitches ? { pitches: inputs.map((_, i) => opt.pitches[i % opt.pitches.length]) } : opt.pitch ? { pitches: inputs.map(() => opt.pitch) } : fit(inputs.map((t) => ({ sec: t.sec })), budget, opt.spectrum);
 if (!plan) { console.error("nem a menor taxa (6 kHz) cabe: remova faixas"); process.exit(1); }
 const tracks = inputs.map((t, i) => {
   const r = processTrack(t.mono, t.rate, { pitch: plan.pitches[i], preemph: opt.preemph, spectrum: opt.spectrum }, () => {});
   console.log(`${t.title}: ${fmtRate(r.pitch)}, ${(r.brr.length / 1024).toFixed(0)} KB de BRR, limite ${r.limit}, estouros ${r.gaussOverflows}`);
-  return { title: t.title, brr: r.brr, spectrum: r.spectrum, pitch: r.pitch, durationS: r.durationS };
+  return { flags: opt.skip && opt.skip.includes(i) ? 1 : 0, title: t.title, brr: r.brr, spectrum: r.spectrum, pitch: r.pitch, keyEvery: r.keyEvery, durationS: r.durationS };
 });
 const rom = buildRom(tpl, tracks);
 writeFileSync(out, rom);

@@ -1,6 +1,7 @@
 // Montagem da ROM: alocador, tabela de faixas, titulos, checksum. Referencia: tools/inject_table.py (os bytes devem ser identicos;
 // tests/js/rom.test.mjs compara). Tudo vem do manifesto do template (manifest.json), nenhum endereco fixo aqui.
 export const BLK = 9;
+export const DEFAULT_SEED = 0xACE1;     // semente do embaralhamento (LCG do player), guardada no bloco de informacoes (+8)
 
 export const cpuAddr = (m, off) => m.cpuBase + off;           // HiROM 4 MB; ExHiROM entra na etapa 7
 /** Fim da area utilizavel para dados (arquivo). */
@@ -57,7 +58,7 @@ export function fixChecksum(rom, h) {
  * tpl: {bytes: Uint8Array, manifest}. tracks: [{title, brr, spectrum?, pitch, durationS, keyEvery?, flags?}].
  * Devolve a ROM (Uint8Array, mesmo tamanho do template).
  */
-export function buildRom(tpl, tracks) {
+export function buildRom(tpl, tracks, seed = DEFAULT_SEED) {
   const m = tpl.manifest;
   if (tracks.length > m.maxTracks) throw new Error(`no maximo ${m.maxTracks} faixas`);
   const rom = new Uint8Array(tpl.bytes);
@@ -90,6 +91,7 @@ export function buildRom(tpl, tracks) {
     rom.set(titleBytes(t.title, m.titleSize), m.titleTable + i * m.titleSize);
   });
   rom[m.infoBlock + 5] = tracks.length;
+  dv.setUint16(m.infoBlock + 8, seed, true);
   fixChecksum(rom, m.headerOffset);
   return rom;
 }

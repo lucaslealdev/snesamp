@@ -3,7 +3,8 @@
 .smart +
 .include "hw.inc"
 .import textbuf
-.export init_ppu, load_text_screen
+.importzp ui_dirty
+.export init_ppu, load_text_screen, ui_flush
 
 .segment "RODATA"
 zero:      .byte 0
@@ -129,4 +130,20 @@ dma_vram:
     sty DAS0L
     lda #$01
     sta MDMAEN
+    rts
+
+; Envia o buffer de texto ao VRAM se mudou (chamar no inicio do vblank, logo depois do WAI).
+ui_flush:
+    lda ui_dirty
+    beq @no
+    stz ui_dirty
+    lda #$80
+    sta VMAIN
+    ldx #$0800
+    stx VMADDL
+    ldx #.loword(textbuf)
+    ldy #(32 * 28 * 2)
+    lda #$7E
+    jmp dma_vram
+@no:
     rts

@@ -31,9 +31,10 @@ export const blocksFor = (n) => Math.ceil(n / 16);
 /**
  * x: amostras na escala int16 (Float64Array/Float32Array/Array). Completa com zeros ate multiplo de 16.
  * Retorna Uint8Array com 9 bytes por bloco; o ultimo bloco tem END (sem LOOP). O 1o bloco usa so o filtro 0.
+ * keyEvery > 0: todo bloco b com b % keyEvery == 0 usa so o filtro 0 (keyframe: nao depende do historico, e ponto de seek/retomada).
  * onProgress(frac) opcional.
  */
-export function encodeBrr(x, onProgress) {
+export function encodeBrr(x, onProgress, keyEvery = 0) {
   const nb = Math.max(1, blocksFor(x.length));
   const out = new Uint8Array(nb * 9);
   const t = new Float64Array(16);
@@ -45,7 +46,7 @@ export function encodeBrr(x, onProgress) {
       t[k] = v < -32768 ? -32768 : v > 32766 ? 32766 : v;       // np.clip(rint(x), -32768, 32766)
     }
     let bestErr = Infinity, bestF = 0, bestS = 0, bP1 = 0, bP2 = 0;
-    const nf = b === 0 ? 1 : 4;
+    const nf = b === 0 || (keyEvery > 0 && b % keyEvery === 0) ? 1 : 4;
     for (let f = 0; f < nf; f++) {
       for (let s = 0; s < 13; s++) {
         const step = (1 << s) / 2;

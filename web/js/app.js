@@ -135,7 +135,7 @@ async function generate() {
         it.progress = null; it.status = `${fmtRate(results[i].pitch)}, ${(results[i].brr.length / 1024).toFixed(0)} KB`; render();
       }
     }));
-    const tracks = ok.map((it, i) => ({ title: it.title, brr: results[i].brr, spectrum: results[i].spectrum, pitch: results[i].pitch, durationS: results[i].durationS }));
+    const tracks = ok.map((it, i) => ({ title: it.title, brr: results[i].brr, spectrum: results[i].spectrum, pitch: results[i].pitch, keyEvery: results[i].keyEvery, durationS: results[i].durationS }));
     const rom = buildRom(p.tpl, tracks);
     const url = URL.createObjectURL(new Blob([rom], { type: "application/octet-stream" }));
     const a = $("#download");

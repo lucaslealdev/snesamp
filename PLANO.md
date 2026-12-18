@@ -513,7 +513,7 @@ Código em `web/js/`: `brr.js`, `dsp.js` (mono, reamostragem, limitador, checage
 **Mudanças em relação ao esboço**:
 1. **Reamostragem própria** (sinc com janela de Kaiser, em `dsp.js`) em vez de `OfflineAudioContext`: roda no worker e no Node, dá o mesmo resultado nos dois e é testável. O `decodeAudioData` já devolve o áudio na taxa do contexto do navegador, então há uma reamostragem do navegador antes da nossa quando o arquivo tem outra taxa.
 2. **O site é um único script clássico** (`web/dist/site.js`, 218 KB) com o worker embutido como texto (Blob URL): módulos ES e workers por arquivo são bloqueados pelo Chrome em `file://`. O template embutido guarda só os primeiros 128 KB (o resto é `$FF`; o build confere).
-3. **O template do site não tem música**: a faixa fixa do template é 1 s de silêncio. O player passou a tocar a **faixa 0 da tabela** (blocos, pitch, volta ao início no fim) quando a tabela tem faixas.
+3. **O template do site não tem música**. (Na 4.11 original o player tocava a faixa 0 da tabela; a etapa 5 trocou isso pelo player completo e removeu a faixa fixa.)
 4. **Pré-ênfase**: o FIR é o mesmo para todas as taxas (a resposta da gaussiana, relativa à taxa da amostra, não depende do pitch); há duas intensidades (4 e 9 dB) de `dsp_model.py preemph_fir`. Nenhuma foi ouvida.
 5. **Normalização**: pico em 30000 antes do limitador (opção do site). O loudness por LUFS fica para a etapa 8.3.
 6. **D10 aplicado**: o modo automático nunca passa de 16 kHz (`AUTO_MAX_PITCH`); taxas maiores só pela escolha manual da faixa.
@@ -566,6 +566,34 @@ Variáveis em WRAM: `cur_track`, `state`, `elapsed_frames`, `vol`, `shuffle`, `r
 - Seek além do fim, pause durante a troca de faixa, volume 0.
 
 **Pronto quando:** tocar a playlist inteira com *next*, *prev*, *seek* e *pause* em um teste headless (script de joypad do Mesen2) sem estalo e sem desvio de tempo > 1 s em 10 min.
+
+---
+
+### 5.7 Resultado da etapa 5 (implementada)
+
+Código: `rom/src/player.s` (fluxo, playlist, controles, relógio, espectro), `rom/src/ui.s` (texto do player), `rom/spc/driver.s` (comandos novos), `tools/shuffle_ref.py` (referência do embaralhamento). Testes (Mesen2 sem interface): `tests/player_test.lua`, `edge_test.lua`, `underrun_test.lua`, `long_test.lua`, `smoke_test.lua`. `make test` roda tudo menos o longo (`make test-long`, 10 min de emulação).
+
+**Controles** (joypad 1): D-pad ↑/↓ cursor, **A** toca a faixa do cursor, **B** pausa/retoma (parado: toca o cursor), **L/R** anterior/próxima (na ordem da playlist, dá a volta), **X/Y** volume (16 níveis), **←/→** seek de ∓10 s, **Start** para, **Select** cicla o modo: `OFF → ONE → ALL → SHUF → SH+ALL`. A ROM não toca sozinha ao ligar.
+
+**Como funciona**:
+- **Troca de faixa sem silêncio**: quando o fluxo chega ao fim de uma faixa, o 65816 escolhe a próxima (repeat/shuffle), continua a escrever no mesmo anel e manda ao SPC700 um marcador `MARK(pitch)` com a posição de escrita. O driver troca o pitch quando o DSP chega a esse bloco (granularidade de um tique, 4 ms). O 65816 guarda uma fila de 8 fronteiras para o relógio e a tela mudarem de faixa no mesmo instante. Fim da playlist = marcador com pitch 0 (o driver para e ignora o "subfluxo" dos últimos blocos).
+- **Relógio**: contado em blocos consumidos (estimativa do timer do SPC700, estendida para 24 bits no 65816), em meios-blocos por segundo = `pitch/128*125`. Sem divisão no laço do quadro. Seek, pausa e retomada recalculam o tempo a partir do bloco.
+- **Seek/retomada** usam keyframes: `key_every` é potência de 2 (a maior ≤ 0,5 s: 128, 128, 256, 256, 512, 512 blocos para 6, 8, 11, 16, 22, 32 kHz), então o alinhamento é uma máscara AND. O endereço de um bloco qualquer sai de `lo/9 = (lo × 7282) >> 16` mais subtrações de 7281 blocos por banco.
+- **Pausa** = `STOP` (KOFF) e guarda o keyframe anterior; **retomar** = `RESTART` + pré-carga de 250 blocos + `PLAY` (o mesmo caminho do seek). Ao recomeçar há ~0,1 s de silêncio (a pré-carga); isso é aceito para ações do usuário, e a troca automática de faixa não tem silêncio.
+- **Espectro** (5.5): o quadro `tempo × 30` da faixa atual vai para `spec_bars` (8 bytes) a cada quadro de vídeo; a tela da etapa 6 vai desenhá-lo.
+- Embaralhamento: Fisher-Yates com LCG de 16 bits (`seed·25173 + 13849`, byte alto com rejeição) a partir da semente do bloco de informações (`0xACE1`); a faixa atual vai para o início. Faixas com `flags` bit 0 ficam fora da ordem.
+- O template não tem mais faixa embutida: sem faixas na tabela mostra `NO TRACKS IN THIS ROM`.
+
+**VALIDADO** (Mesen2 sem interface, NTSC):
+- `player_test` (3 faixas a 16, 8 e 32 kHz): ligar sem tocar; A, cursor, pausa (DSP mudo, relógio parado), retomada perto da posição pausada, seek ±10 s, volume (MVOL no DSP), R/L (pitch do DSP troca para o da faixa), Start, **fim da playlist** com troca automática 8 kHz → 32 kHz (pitch trocado no limite), Select nos 5 modos, repeat all voltando à faixa 0, **aleatório igual à referência em Python** (duas faixas atuais diferentes) e R seguindo a ordem. Nenhum quadro com o DSP mudo durante PLAY fora do ~0,4 s depois de um comando do usuário.
+- `edge_test` (faixas de 0,3 s): repeat all com várias fronteiras pendentes na fila, a faixa marcada "pular" nunca toca, ~3000 quadros de botões aleatórios (semente fixa) sem estado inválido nem erro de handshake, Start + A funcionam depois, volume 0 zera o MVOL.
+- `underrun_test`: o driver é enganado (`rtotal += 1700`); o player vê o subfluxo, recomeça do keyframe e mantém a posição.
+- `long_test`, **10 min** (36000 quadros, 59 trocas de faixa): 0 subfluxos, 0 erros, erro do relógio em cada troca ≤ 1 s, tempo do player 598 s contra 597,3 s emulados (+0,7 s). A diferença é do relógio de áudio do emulador (32040 Hz, +0,125 %), não do player: ele conta blocos do DSP.
+- ROM gerada pelo site no Brave (3 arquivos, 16 kHz por padrão) toca no Mesen2 (`smoke_test`).
+
+**Bugs achados pelos testes** (todos corrigidos): `sec` é instrução do 65816 (a variável virou `elapsed`); contador de linhas da lista colidia com o dígito da dezena; `sta` não altera flags (três vezes); no fim da playlist o driver tratava os últimos 8 blocos como subfluxo e o player recomeçava a faixa (agora o marcador de fim desliga essa checagem).
+
+**NÃO VALIDADO**: audição (a comparação de som do seek/pausa não foi ouvida: um clique ao recomeçar de um keyframe seria possível); hardware real e flashcarts; a duração do `service` por quadro e a CPU livre para a interface (etapa 6.7, agora com o player real rodando para medir); `Select+Start` e outros combos não existem; seek além do fim só foi testado pelo clampe em `player_test`/`edge_test` indiretamente; faixas > 36 min (o índice do espectro é de 16 bits).
 
 ---
 
