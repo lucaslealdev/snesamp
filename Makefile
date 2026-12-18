@@ -80,6 +80,7 @@ test: demo play edge ex8
 	SHUF_EXPECT=$$(python3 tools/shuffle_ref.py 3 0xACE1 0) SHUF_EXPECT2=$$(python3 tools/shuffle_ref.py 3 0xACE1 2) tools/run_mesen.sh $(B)/play.sfc $(B)/play/out tests/player_test.lua
 	tools/run_mesen.sh $(B)/play.sfc $(B)/play/out tests/underrun_test.lua
 	tools/run_mesen.sh $(B)/edge.sfc $(B)/edge/out tests/edge_test.lua
+	tools/run_mesen.sh $(B)/play.sfc $(B)/play/out tests/marquee_test.lua
 	T_BTN_PREV=$$(grep T_BTN_PREV $(B)/skin.inc | cut -d' ' -f3) T_ST_STOP=$$(grep T_ST_STOP $(B)/skin.inc | cut -d' ' -f3) tools/run_mesen.sh $(B)/play.sfc $(B)/play/out tests/ui_test.lua
 	T_BTN_PREV=$$(grep T_BTN_PREV $(B)/skin.inc | cut -d' ' -f3) T_ST_STOP=$$(grep T_ST_STOP $(B)/skin.inc | cut -d' ' -f3) LABELS=$(CURDIR)/$(B)/labels8.txt tools/run_mesen.sh $(B)/play8.sfc $(B)/play/out8 tests/ui_test.lua
 	LABELS=$(CURDIR)/$(B)/labels8.txt EXPECTED=tests/expected_empty.txt tools/run_mesen.sh $(B)/exhirom8.sfc $(B)/out tests/screen_test.lua

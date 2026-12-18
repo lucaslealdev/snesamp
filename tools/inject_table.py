@@ -138,9 +138,11 @@ def screen_lines(tracks):
     t0 = tracks[0]
     L[7] = f"  /{mmss(t0['duration_s'])} {t0['pitch'] // 128}kHz"
     L[8] = f"  01/{len(tracks):02d} OFF"
-    L[10] = "  " + clean(t0["title"])[:28]
+    L[10] = "*"                                    # letreiro: rola sempre (tests/marquee_test.lua confere)
     for i, t in enumerate(tracks[:10]):
         L[17 + i] = f"  {i + 1:02d}. {clean(t['title'])[:17]:<17}  {mmss(t['duration_s'])}"
+    if len(clean(tracks[0]["title"])[:31]) > 17:
+        L[17] = "*"                                    # item em foco com titulo longo: letreiro
     return L
 
 if __name__ == "__main__":

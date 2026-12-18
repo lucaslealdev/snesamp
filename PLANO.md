@@ -701,6 +701,16 @@ Arte própria, inspirada no Winamp 2 clássico (não copia os bitmaps de skin de
 
 ---
 
+### 6.10 Letreiros (pedido do usuário)
+
+- **Faixa que toca** (linha 10, 28 colunas): rola **sempre**, em círculo, como no Winamp: `título  ***  título  ***`. Anda 1 caractere a cada 10 quadros (6 por segundo) e espera 1 s quando a faixa muda.
+- **Playlist**: só o **item em foco** (cursor) rola, e só se o título passar das 17 colunas. Também espera 1 s antes de começar. Quando o foco sai, a lista é redesenhada e o item volta ao começo do título.
+- Rotina única `mq_draw` (texto virtual = título + separador, janela de N colunas, deslocamento).
+- Bug achado pelo teste: `TAY` com índice de 16 bits copia também o byte alto do acumulador, e os caracteres saíam como lixo. Corrigido zerando o byte alto antes.
+- Teste: `tests/marquee_test.lua`. O título curto rola (8 versões em 4,5 s), o item longo em foco rola (34 versões), os itens fora de foco ficam parados, o item volta ao começo quando perde o foco e o item curto em foco não rola. A CPU a 32 kHz ficou em média 0,64 e pior quadro 0,82, com 0 atrasados e 0 subfluxos.
+
+---
+
 ## Etapa 7 — ExHiROM 8 MB
 
 ### 7.1 Cabeçalho

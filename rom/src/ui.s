@@ -66,6 +66,12 @@ m_len:    .res 1               ; titulo atual: comprimento
 m_off:    .res 1               ; primeiro caractere exibido (letreiro)
 m_tmr:    .res 1
 m_dir:    .res 1
+l_len:    .res 1               ; item da playlist em foco (cursor): comprimento do titulo
+l_off:    .res 1               ; deslocamento do letreiro do item em foco
+l_tmr:    .res 1
+mq_n:     .res 1               ; letreiro generico: comprimento do titulo
+mq_w:     .res 1               ; largura da janela
+mq_i:     .res 1               ; indice no texto virtual (titulo + separador)
 
 .segment "BSS"
 textbuf:  .res TEXT_CELLS * 2
@@ -78,6 +84,10 @@ s_snesamp: .asciiz "SNESAMP"
 s_none:   .asciiz "NO TRACKS IN THIS ROM"
 s_playlist: .asciiz "PLAYLIST"
 s_khz:    .asciiz "kHz"
+mq_sep:   .byte "  ***  "      ; separador do letreiro circular (como no Winamp)
+MQ_SEP = 7
+MQ_SPEED = 10                  ; quadros por caractere
+MQ_HOLD = 60                   ; pausa antes de comecar a rolar
 s_vol:    .asciiz "VOL"
 s_modes:  .asciiz "OFF  "
           .asciiz "ONE  "
@@ -398,74 +408,175 @@ draw_display:
     lda #5
     sta u_cnt
     jsr put_str
-    ; linha 10: titulo; se tiver mais de 28 caracteres, rola (letreiro) em draw_marquee
+    ; linha 10: titulo, sempre rolando (draw_marquee)
     jsr set_title
-    ldy #0
-@len: lda [str],y
-    beq @lend
-    iny
-    cpy #31
-    bne @len
-@lend:
-    tya
+    jsr str_len
     sta m_len
     stz m_off
-    lda #60
+    lda #MQ_HOLD
     sta m_tmr
-    stz m_dir
     jmp draw_title
 
-; linha 10: 28 caracteres do titulo a partir de m_off
+; letreiro circular: escreve mq_w caracteres do texto virtual (titulo [str], mq_n caracteres, + "  ***  ") a partir do
+; indice A, em X, com u_attr. Titulo vazio: so espacos.
+mq_draw:
+    sta mq_i
+    lda mq_w
+    sta u_cnt
+@l: lda mq_n
+    beq @sp
+    lda mq_i
+    cmp mq_n
+    bcs @sep
+    rep #$20                    ; Y de 16 bits: zera o byte alto (TAY copia o B tambem)
+    and #$00FF
+    tay
+    sep #$20
+    lda [str],y
+    bra @put
+@sep:
+    sec
+    sbc mq_n
+    phx
+    rep #$20
+    and #$00FF
+    tax
+    sep #$20
+    lda f:mq_sep,x
+    plx
+    bra @put
+@sp:
+    lda #' '
+@put:
+    jsr put_char
+    inc mq_i
+    lda mq_n
+    clc
+    adc #MQ_SEP
+    cmp mq_i
+    bne @nw
+    stz mq_i
+@nw:
+    dec u_cnt
+    bne @l
+    rts
+
+; [str] -> A = comprimento (ate 31)
+str_len:
+    ldy #0
+@l: lda [str],y
+    beq @e
+    iny
+    cpy #31
+    bne @l
+@e: tya
+    rts
+
+; linha 10: titulo da faixa que toca, 28 colunas, rolando sempre (letreiro circular)
 draw_title:
     lda cur_idx
     jsr set_rec
     jsr set_title
-    rep #$20
-    lda m_off
-    and #$00FF
-    clc
-    adc str
-    sta str
-    sep #$20
-    CLEARROWS 10, 1
+    lda m_len
+    sta mq_n
+    lda #28
+    sta mq_w
     lda #ATTR_GREEN
     sta u_attr
     TXTPOS 10, 2
-    lda #28
-    sta u_cnt
-    jmp put_str
+    lda m_off
+    jmp mq_draw
 
-; letreiro: titulo com mais de 28 caracteres anda 1 caractere a cada 12 quadros, para 1 s em cada ponta
+; anda 1 caractere a cada MQ_SPEED quadros; volta ao inicio depois de titulo + separador
 draw_marquee:
-    lda state
+    lda ntracks
     beq @no
-    lda m_len
-    cmp #29
-    bcc @no
     dec m_tmr
     bne @no
-    lda #12
+    lda #MQ_SPEED
     sta m_tmr
-    lda m_dir
-    bne @back
     inc m_off
     lda m_len
-    sec
-    sbc #28                     ; ultimo deslocamento = comprimento - 28
+    clc
+    adc #MQ_SEP
     cmp m_off
     bne @draw
-    lda #1
-    sta m_dir
-    lda #60
-    sta m_tmr
-    bra @draw
-@back:
     stz m_off
-    stz m_dir
-    lda #60
-    sta m_tmr
 @draw:
     jsr draw_title
+    lda #D_TEXT
+    tsb ui_dirty
+@no:
+    rts
+
+; item em foco na playlist: rola so se o titulo passar das 17 colunas, com pausa no comeco
+list_focus_reset:
+    lda #MQ_HOLD
+    sta l_tmr
+    stz l_off
+    stz l_len
+    lda ntracks
+    beq @e
+    lda cursor
+    jsr set_rec
+    jsr set_title
+    jsr str_len
+    sta l_len
+@e: rts
+
+list_marquee:
+    lda l_len
+    cmp #18
+    bcc @no
+    dec l_tmr
+    bne @no
+    lda #MQ_SPEED
+    sta l_tmr
+    inc l_off
+    lda l_len
+    clc
+    adc #MQ_SEP
+    cmp l_off
+    bne @draw
+    stz l_off
+    lda #MQ_HOLD                ; de volta ao comeco: pausa de novo
+    sta l_tmr
+@draw:
+    lda cursor
+    jsr set_rec
+    jsr set_title
+    lda l_len
+    sta mq_n
+    lda #17
+    sta mq_w
+    lda cursor                  ; cor da linha: branca se for a faixa que toca
+    cmp cur_idx
+    bne @g
+    lda state
+    beq @g
+    lda #ATTR_WHITE
+    bra @a
+@g: lda #ATTR_LIME
+@a: sta u_attr
+    rep #$20
+    lda cursor
+    sec
+    sbc list_top
+    and #$00FF
+    clc
+    adc #LIST_ROW
+    asl
+    asl
+    asl
+    asl
+    asl
+    asl
+    clc
+    adc #(6 * 2)
+    tax
+    sep #$20
+    lda l_off
+    jsr mq_draw
     lda #D_TEXT
     tsb ui_dirty
 @no:
@@ -980,6 +1091,7 @@ ui_init:
     jsr calc_knob
     jsr put_knob
     jsr put_cursor
+    jsr list_focus_reset
     lda #(D_TEXT | D_GFX | D_OAM)
     sta ui_dirty
     rts
@@ -1094,13 +1206,15 @@ ui_update:
 @lfull:
     jsr @lsave
     jsr draw_list_full
+    jsr list_focus_reset
     jsr put_cursor
     lda #(D_TEXT | D_OAM)
     tsb ui_dirty
     bra @btn
 @lmk:
     jsr @lsave
-    jsr draw_markers
+    jsr draw_list_full
+    jsr list_focus_reset
     jsr put_cursor
     lda #(D_TEXT | D_OAM)
     tsb ui_dirty
@@ -1117,6 +1231,7 @@ ui_update:
     rts
 @btn:
     jsr draw_marquee
+    jsr list_marquee
     ; --- botoes: o apertado volta ao normal quando btn_t chega a 0 (btn_t e decrementado em player_frame)
     lda btn_t
     cmp sig+7

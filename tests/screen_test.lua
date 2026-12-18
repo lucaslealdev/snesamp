@@ -35,10 +35,12 @@ emu.addEventCallback(function()
     want[tonumber(r)] = txt
   end
   for r = 0, 27 do
+    if want[r] == "*" then goto continue end
     local e = (want[r] or ""):gsub("%s+$", "")
     local g = rows[r]:gsub("%s+$", "")
     if e ~= g then falha(string.format("linha %d: esperado %q obtido %q", r, e, g)) end
     if e ~= "" then f:write(string.format("linha %2d ok: %s\n", r, g)) end
+    ::continue::
   end
   -- ha pixels brancos (texto) e o fundo azul na tela
   local buf = emu.getScreenBuffer()
