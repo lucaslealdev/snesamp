@@ -96,3 +96,43 @@ export function gaussOverflows(decoded, pitch) {
   }
   return over;
 }
+
+// ---------------------------------------------------------------- loudness (BS.1770-4, igual a loudness.py da skill snes-musica)
+function biquad(b, a, x) {
+  const y = new Float64Array(x.length);
+  let x1 = 0, x2 = 0, y1 = 0, y2 = 0;
+  for (let i = 0; i < x.length; i++) {
+    const v = b[0] * x[i] + b[1] * x1 + b[2] * x2 - a[1] * y1 - a[2] * y2;
+    x2 = x1; x1 = x[i]; y2 = y1; y1 = v; y[i] = v;
+  }
+  return y;
+}
+function kWeight(x, fs) {
+  let G = 4.0, Q = 1 / Math.SQRT2, fc = 1500.0;
+  const A = 10 ** (G / 40); let w = (2 * Math.PI * fc) / fs, c = Math.cos(w), s = Math.sin(w), al = s / (2 * Q);
+  const sa = 2 * Math.sqrt(A) * al;
+  let b = [A * ((A + 1) + (A - 1) * c + sa), -2 * A * ((A - 1) + (A + 1) * c), A * ((A + 1) + (A - 1) * c - sa)];
+  let a = [(A + 1) - (A - 1) * c + sa, 2 * ((A - 1) - (A + 1) * c), (A + 1) - (A - 1) * c - sa];
+  b = b.map((v) => v / a[0]); a = [1, a[1] / a[0], a[2] / a[0]];
+  const y = biquad(b, a, x);
+  Q = 0.5; fc = 38.0; w = (2 * Math.PI * fc) / fs; c = Math.cos(w); s = Math.sin(w); al = s / (2 * Q);
+  b = [(1 + c) / 2, -(1 + c), (1 + c) / 2]; a = [1 + al, -2 * c, 1 - al];
+  b = b.map((v) => v / a[0]); a = [1, a[1] / a[0], a[2] / a[0]];
+  return biquad(b, a, y);
+}
+/** Loudness integrado (LUFS) de um sinal mono na escala int16. -Infinity se curto demais ou silencio. */
+export function lufs(x, fs) {
+  const y = kWeight(Float64Array.from(x, (v) => v / 32768), fs);
+  const n = Math.floor(0.4 * fs), hop = Math.floor(0.1 * fs);
+  if (y.length < n) return -Infinity;
+  const pre = new Float64Array(y.length + 1);
+  for (let i = 0; i < y.length; i++) pre[i + 1] = pre[i] + y[i] * y[i];
+  const z = [];
+  for (let i = 0; i + n <= y.length; i += hop) z.push((pre[i + n] - pre[i]) / n);
+  const L = (m) => -0.691 + 10 * Math.log10(Math.max(m, 1e-12));
+  const z1 = z.filter((m) => L(m) > -70);
+  if (!z1.length) return -Infinity;
+  const rel = L(z1.reduce((a, b) => a + b, 0) / z1.length) - 10;
+  const z2 = z.filter((m) => L(m) > -70 && L(m) > rel);
+  return L(z2.reduce((a, b) => a + b, 0) / z2.length);
+}

@@ -772,6 +772,20 @@ Código: `rom/cfg/exhirom8.cfg`, `rom/src/hdr_exhirom8.s` (cabeçalho, vetores e
 
 ---
 
+### 8.5 Andamento da etapa 8
+
+**Rodada 1 de A/B** (`build/ab/escolha.html`, digitando 0:40-1:05, volumes igualados ao original, modo cego desligado). Escolhas do usuário:
+- Taxas: em todos os pares ganhou a taxa maior (32 > 22 > 16 > 11 > 8 > 6). Nenhuma observação sobre o que é aceitável: **o piso continua indefinido**.
+- Pré-ênfase: 16 kHz desligada > suave, mas forte > desligada; 8 kHz suave > desligada e forte > desligada; 32 kHz suave > desligada. 22 kHz não foi testado.
+
+**Aplicado a partir dela** (decisões provisórias, a rodada 2 confirma):
+- Pré-ênfase **"automática"**, que vira o novo padrão do site: forte até 16 kHz, suave acima (`autoPreemph` em `web/js/pipeline.js`). As opções manuais continuam.
+- **Normalização por LUFS** (8.3), porque a por pico deixava as versões com pré-ênfase até 3,4 dB mais baixas. Todas as faixas vão a **-14 LUFS**, com +3 dB até 8 kHz e +1,5 dB a 11 kHz pela regra de percepção da skill [ESTIMADO, não ouvido] e ganho máximo de +24 dB. O limitador segura os picos. O LUFS do JS bate com o `loudness.py` (±0,01). Teste: duas faixas com 18 dB de diferença saem a 0,5 LU uma da outra. "Por pico" continua no `make_rom.mjs --normalize peak`.
+
+**Rodada 2** (`build/ab2/escolha.html`, digitando 1:40-2:05, gerada pelo pipeline novo): suave × forte a 16, 8 e 32 kHz; desligada × suave × forte a 22 kHz; e o piso, com 11 contra 6 e 11 contra 8 kHz (com observação). **Aguardando o relatório.**
+
+---
+
 ## Etapa 9 — Testes e validação
 
 ### 9.1 Pirâmide

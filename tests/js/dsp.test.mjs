@@ -115,3 +115,21 @@ test("keyframes: bloco b % keyEvery == 0 usa so o filtro 0; sem keyEvery a saida
   assert.deepEqual([0x300, 0x400, 0x580, 0x800, 0xB00, 0x1000].map(keyEveryFor), [128, 128, 256, 256, 512, 512]);
   assert.equal(blocksPerSec(0x800), 1000);
 });
+
+import { lufs } from "../../web/js/dsp.js";
+import { processTrack, LUFS_TARGET, perceptualDb, autoPreemph } from "../../web/js/pipeline.js";
+import { readWav } from "./wav.mjs";
+test("LUFS do JS == loudness.py (musica30s -16,72; varredura -6,00)", () => {
+  assert.ok(Math.abs(lufs(readWav("tests/fixtures/musica30s.wav").x, 32000) - -16.72) < 0.02);
+  assert.ok(Math.abs(lufs(readWav("tests/fixtures/sweep.wav").x, 32000) - -6.0) < 0.02);
+});
+test("normalizacao por LUFS: faixas com 18 dB de diferenca saem no mesmo nivel; pre-enfase automatica", () => {
+  const { x } = readWav("tests/fixtures/musica30s.wav");
+  const alta = x.slice(0, 32000 * 8), baixa = alta.map((v) => v / 8);          // -18 dB
+  const out = [alta, baixa].map((m) => processTrack(Float64Array.from(m), 32000, { pitch: 0x800, preemph: "off", normalize: true, spectrum: false }));
+  const l = out.map((r) => lufs(decodeBrr(r.brr), 16000));
+  assert.ok(Math.abs(l[0] - l[1]) < 0.5, `niveis ${l[0].toFixed(2)} e ${l[1].toFixed(2)}`);
+  assert.ok(Math.abs(l[0] - (LUFS_TARGET + perceptualDb(16000))) < 1.5, `nivel ${l[0].toFixed(2)} perto do alvo`);
+  assert.equal(autoPreemph(0x400), "strong"); assert.equal(autoPreemph(0x800), "strong"); assert.equal(autoPreemph(0xB00), "soft");
+  assert.equal(processTrack(Float64Array.from(alta), 32000, { pitch: 0x1000, spectrum: false }).preemph, "soft");
+});
