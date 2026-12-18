@@ -1,5 +1,6 @@
--- Etapa 2: confere a tela de teste (cores nas posicoes esperadas), o laco principal e o joypad.
--- Saida: $OUT/screen_test.txt e $OUT/screen_test.png
+-- Etapas 2-3: confere o texto desenhado pelo 65816 (tilemap do BG3 no VRAM) com o esperado pelo gerador Python,
+-- o laco principal e o joypad. Env: EXPECTED (build/expected_screen.txt, linhas "linha:texto"), OUT, LABELS.
+-- Saida: $OUT/screen_test.txt e screen_test.png
 local OUT = os.getenv("OUT") or "."
 local L = {}
 for line in io.lines(os.getenv("LABELS") or "build/labels.txt") do
@@ -8,40 +9,51 @@ for line in io.lines(os.getenv("LABELS") or "build/labels.txt") do
 end
 local function r8(n, i) return emu.read(0x7E0000 + L[n] + (i or 0), emu.memType.snesMemory) end
 local f = io.open(OUT .. "/screen_test.txt", "w")
-local frame = 0
-local function nearly(c, r, g, b)           -- c = 0xAARRGGBB
-  local cr, cg, cb = (c >> 16) & 255, (c >> 8) & 255, c & 255
-  return math.abs(cr - r) <= 8 and math.abs(cg - g) <= 8 and math.abs(cb - b) <= 8, cr, cg, cb
-end
--- (x, y, nome, R, G, B): BGR555 $2000 = azul 8/31, $7FFF branco, $03E0 verde, $021F laranja (31,16,0)
-local PONTOS = {
-  { 3, 100, "moldura", 255, 255, 255 }, { 128, 48, "barra verde", 0, 255, 0 }, { 128, 96, "barra laranja", 255, 132, 0 },
-  { 60, 140, "barra dividida esq (verde)", 0, 255, 0 }, { 200, 140, "barra dividida dir (laranja)", 255, 132, 0 },
-  { 128, 200, "fundo", 0, 0, 66 },
-}
+local frame, ok = 0, true
+local function falha(m) ok = false; f:write("ERRADO: " .. m .. "\n") end
 emu.addEventCallback(function()
   if frame >= 40 then emu.setInput({ a = true, start = true }, 0, 0) end
 end, emu.eventType.inputPolled)
 emu.addEventCallback(function()
   frame = frame + 1
-  if frame == 100 then
-    local buf = emu.getScreenBuffer()
-    local w = (#buf % 256 == 0 and #buf // 224 == 256 and 256) or (#buf // 239 == 256 and 256) or 512
-    local h = #buf // w
-    f:write(string.format("buffer %d px, %dx%d\n", #buf, w, h)); 
-    local ok = true
-    for _, p in ipairs(PONTOS) do
-      local c = buf[p[2] * w + p[1] + 1]
-      local bom, cr, cg, cb = nearly(c, p[4], p[5], p[6])
-      f:write(string.format("%s (%d,%d): obtido %d,%d,%d esperado %d,%d,%d %s\n", p[3], p[1], p[2], cr, cg, cb, p[4], p[5], p[6], bom and "ok" or "ERRADO"))
-      ok = ok and bom
+  if frame ~= 100 then return end
+  -- tilemap do BG3: palavra $0800 = byte $1000 do VRAM; tile = ASCII - 32, atributo $04 (paleta 1)
+  local rows = {}
+  for r = 0, 27 do
+    local t = {}
+    for c = 0, 31 do
+      local a = 0x1000 + (r * 32 + c) * 2
+      local tile, attr = emu.read(a, emu.memType.snesVideoRam), emu.read(a + 1, emu.memType.snesVideoRam)
+      if attr ~= 0x04 then falha(string.format("atributo %02X na celula (%d,%d)", attr, r, c)) end
+      t[#t + 1] = string.char(tile + 32)
     end
-    local png = io.open(OUT .. "/screen_test.png", "wb"); png:write(emu.takeScreenshot()); png:close()
-    local joy = r8("joy") + 256 * r8("joy", 1)
-    f:write(string.format("mark=%02X frames=%d joy=$%04X\n", r8("mark"), r8("frames") + 256 * r8("frames", 1), joy))
-    if joy ~= 0x1080 then ok = false; f:write("joypad: esperado $1080 (A+Start)\n") end
-    if r8("mark") ~= 0x5A then ok = false; f:write("laco principal nao alcancado\n") end
-    f:write(ok and "PASSOU\n" or "FALHOU\n"); f:close()
-    emu.stop(ok and 0 or 1)
+    rows[r] = table.concat(t)
   end
+  local want = {}
+  for line in io.lines(os.getenv("EXPECTED")) do
+    local r, txt = line:match("^(%d+):(.*)$")
+    want[tonumber(r)] = txt
+  end
+  for r = 0, 27 do
+    local e = (want[r] or ""):gsub("%s+$", "")
+    local g = rows[r]:gsub("%s+$", "")
+    if e ~= g then falha(string.format("linha %d: esperado %q obtido %q", r, e, g)) end
+    if e ~= "" then f:write(string.format("linha %2d ok: %s\n", r, g)) end
+  end
+  -- ha pixels brancos (texto) e o fundo azul na tela
+  local buf = emu.getScreenBuffer()
+  local brancos, fundo = 0, 0
+  for _, c in ipairs(buf) do
+    local rgb = c & 0xFFFFFF
+    if rgb == 0xFFFFFF then brancos = brancos + 1 elseif rgb == 0x000042 then fundo = fundo + 1 end
+  end
+  f:write(string.format("pixels brancos=%d fundo azul=%d\n", brancos, fundo))
+  if brancos < 200 or fundo < 20000 then falha("tela sem texto branco ou sem fundo") end
+  local png = io.open(OUT .. "/screen_test.png", "wb"); png:write(emu.takeScreenshot()); png:close()
+  local joy = r8("joy") + 256 * r8("joy", 1)
+  f:write(string.format("mark=%02X joy=$%04X\n", r8("mark"), joy))
+  if joy ~= 0x1080 then falha("joypad: esperado $1080 (A+Start)") end
+  if r8("mark") ~= 0x5A then falha("laco principal nao alcancado") end
+  f:write(ok and "PASSOU\n" or "FALHOU\n"); f:close()
+  emu.stop(ok and 0 or 1)
 end, emu.eventType.endFrame)

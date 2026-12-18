@@ -302,13 +302,50 @@ Um registro de **24 bytes** por faixa (até 99 faixas):
 
 ### 3.3 `manifest.json` (gerado pelo build do template)
 ```json
-{ "variant": "hirom4", "romSize": 4194304, "headerOffset": 65472,
-  "trackTable": 61440, "titleTable": 63488, "maxTracks": 99,
-  "codeBankOffset": 0, "dataStart": 65536, "fontTiles": 0 }
+{
+ "variant": "hirom4",
+ "romSize": 4194304,
+ "headerOffset": 65472,
+ "codeBankOffset": 0,
+ "dataStart": 65536,
+ "cpuBase": 12582912,
+ "infoBlock": 57328,
+ "trackTable": 57344,
+ "titleTable": 61440,
+ "maxTracks": 99,
+ "recordSize": 24,
+ "titleSize": 32,
+ "blocksPerBank": 7281,
+ "blockSize": 9,
+ "bankSize": 65536
+}
 ```
 O JS não tem endereço fixo escrito à mão: tudo vem do manifesto.
 
 **Pronto quando:** o formato está escrito, um teste lê uma tabela criada por Python e o 65816 a exibe na tela (títulos e durações).
+
+---
+
+### 3.4 Resultado da etapa 3 (implementada)
+
+Código: `rom/src/data.s` (tabelas do template), `rom/src/ui.s` (texto em BG3 e lista de faixas), `tools/make_manifest.py`, `tools/inject_table.py` (**referência em Python do alocador**: o JS da 4.8 deve gerar bytes idênticos), `tools/gen_gfx.py` + `rom/gfx/font8x8_basic.h` (fonte 8×8 de domínio público, D. Hepper/IBM VGA), `tests/tracks_demo.json`. `make demo` gera `build/demo.sfc` com 4 faixas; `make test` roda tudo.
+
+**Formato definido** (os campos de 3.1 ficaram como estavam, com estas adições):
+- **Bloco de informações de 16 bytes** em `infoBlock` (= `trackTable − 16`): `"SAMP"`, versão (1), **quantidade de faixas** (u8, offset +5), flags, reservado.
+- **Posições** (arquivo = endereço CPU − `$C00000`): `infoBlock 0xDFF0`, `trackTable 0xE000` (99 × 24 B = 0x948), `titleTable 0xF000` (99 × 32 B = 0xC60), cabeçalho `0xFFC0`, dados a partir de `0x10000`. O exemplo antigo de 3.3 punha as duas tabelas sobrepostas (`0xF000` e `0xF800`); corrigido.
+- **Regra de banco** (3.2) fechada: um bloco só começa em `lo ≤ 65527`, e as faixas começam em múltiplo de 9 dentro do banco. O leitor pula para o próximo banco quando `lo ≥ $FFF8` depois de um bloco. O alocador em Python e o 65816 usam a mesma regra (a leitura de volta em Python segue esse caminho).
+- Título: 32 bytes ASCII terminados em zero (não-ASCII vira `?`; Latin-1 fica para a etapa 6.3). Lista: 20 linhas visíveis, título com 22 caracteres, duração `mm:ss` (até 99:59).
+- O manifesto traz também `cpuBase`, `recordSize`, `titleSize`, `blocksPerBank`, `blockSize` e `bankSize`.
+
+**VALIDADO** (Mesen2 sem interface):
+- O Python grava a tabela e relê **todos os blocos BRR** de volta pelo caminho do leitor (4 faixas, incluindo uma de 270 KB que atravessa bancos): bytes idênticos aos `.brr`. Checksum e complemento do cabeçalho conferem na ROM gerada.
+- O 65816 lê a tabela e desenha 4 linhas (número, título truncado, duração). O teste decodifica o tilemap do BG3 no VRAM e compara cada linha com o texto esperado, gerado pelo Python. Captura de tela conferida.
+- ROM sem faixas (template): mostra `NO TRACKS IN THIS ROM`.
+- O streaming (faixa fixa do template) continua passando com a UI ligada.
+
+**Bug achado e corrigido**: `sta` não altera flags; o `bne` depois dele tratava "0 faixas" como "há faixas" e travava no laço de minutos. O teste de ROM vazia pegou.
+
+**NÃO VALIDADO**: o JS ainda não existe (a etapa 4.10 compara os bytes com este Python); o 65816 só **exibe** a tabela, e o player ainda toca a faixa fixa do template (a leitura da faixa pela tabela é a etapa 5); ExHiROM (etapa 7); espectro e `key_every` estão reservados e zerados.
 
 ---
 

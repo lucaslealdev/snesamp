@@ -4,5 +4,7 @@
 set -euo pipefail
 R="$(cd "$(dirname "$0")/.." && pwd)"
 SC="$(ls -d $HOME/.claude/plugins/marketplaces/snes-skillset/plugins/snes-otimizacao/skills/snes-otimizacao/scripts)"
-export LABELS="${LABELS:-$R/build/labels.txt}"
+export LABELS="$(realpath -m "${LABELS:-$R/build/labels.txt}")"
+[ -n "${EXPECTED:-}" ] && export EXPECTED="$(realpath "$EXPECTED")"
+[ "$#" -ge 3 ] && set -- "$1" "$2" "$(realpath "$3")"
 exec "$SC/mesen_run.sh" "$@"

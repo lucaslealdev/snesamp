@@ -1,22 +1,21 @@
-; SNESAMP - inicializacao do PPU e tela de teste (etapa 2)
+; SNESAMP - inicializacao do PPU e carga da tela de texto (BG3, 2 bpp)
 .p816
 .smart +
 .include "hw.inc"
-.export init_ppu, load_test_screen
+.import textbuf
+.export init_ppu, load_text_screen
 
 .segment "RODATA"
 zero:      .byte 0
-tiles:     .incbin "tiles.bin"
-tiles_end:
-tilemap:   .incbin "tilemap.bin"
-tilemap_end:
+font:      .incbin "font.bin"
+font_end:
 palette:   .incbin "palette.bin"
 palette_end:
 
 .segment "CODE"
-; Entrada: A 8 bits, X/Y 16 bits, DBR = 0, tela em forced blank. Deixa o PPU limpo e em forced blank.
 .a8
 .i16
+; Entrada: DBR = 0, tela em forced blank. Deixa o PPU limpo e em forced blank.
 init_ppu:
     lda #$8F
     sta INIDISP
@@ -79,30 +78,30 @@ init_ppu:
     bne @oamh
     rts
 
-; Carrega a tela de teste: BG1 4 bpp, modo 1, tilemap em $0000, tiles em $1000 (palavras). Liga a tela no fim.
-load_test_screen:
+; Tela de texto: modo 1, so o BG3 (2 bpp). Tilemap em $0800, fonte em $2000 (palavras). Liga a tela no fim.
+load_text_screen:
     lda #$01
     sta BGMODE
-    stz BG1SC                   ; tilemap em $0000, 32x32
-    lda #$01
-    sta BG12NBA                 ; caracteres do BG1 em $1000
-    lda #$01
-    sta TM                      ; so BG1
+    lda #$08
+    sta BG3SC                   ; tilemap do BG3 em $0800, 32x32
+    lda #$02
+    sta BG34NBA                 ; caracteres do BG3 em $2000
+    lda #$04
+    sta TM                      ; so BG3
     lda #$80
     sta VMAIN
-    ; tilemap
-    ldx #$0000
+    ldx #$0800
     stx VMADDL
-    ldx #.loword(tilemap)
-    ldy #(tilemap_end - tilemap)
+    ldx #.loword(textbuf)       ; WRAM $7E:0000 + endereco baixo
+    ldy #(32 * 28 * 2)
+    lda #$7E
     jsr dma_vram
-    ; tiles
-    ldx #$1000
+    ldx #$2000
     stx VMADDL
-    ldx #.loword(tiles)
-    ldy #(tiles_end - tiles)
+    ldx #.loword(font)
+    ldy #(font_end - font)
+    lda #^font
     jsr dma_vram
-    ; paleta
     stz CGADD
     stz DMAP0                   ; 1 registrador, origem incremental
     lda #$22
@@ -119,15 +118,14 @@ load_test_screen:
     sta INIDISP                 ; liga a tela, brilho maximo
     rts
 
-; X = origem (banco da ROM de dados), Y = bytes; destino ja em VMADD
+; X = origem, Y = bytes, A = banco da origem; destino ja em VMADD
 dma_vram:
+    sta A1B0
     lda #$01
     sta DMAP0
     lda #$18
     sta BBAD0
     stx A1T0L
-    lda #^tiles
-    sta A1B0
     sty DAS0L
     lda #$01
     sta MDMAEN

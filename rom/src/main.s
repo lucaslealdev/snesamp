@@ -2,7 +2,7 @@
 .p816
 .smart +
 .include "hw.inc"
-.import init_ppu, load_test_screen
+.import init_ppu, load_text_screen, draw_track_list
 .include "stream.inc"           ; TRACK_BLOCKS, TRACK_PITCH, TRACK_END_BANK, TRACK_END_LO
 
 DRV_ADDR   = $0300
@@ -69,7 +69,8 @@ reset:
     plb                         ; DBR = 0 (registradores); dados da ROM por enderecamento longo
     stz NMITIMEN
     jsr init_ppu
-    jsr load_test_screen
+    jsr draw_track_list
+    jsr load_text_screen
     jsr upload_driver
     rep #$20
     lda #$FFFF
