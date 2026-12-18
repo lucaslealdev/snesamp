@@ -213,7 +213,9 @@ Código: `rom/spc/driver.s` (driver), `rom/src/main.s` (65816), `tools/` (fixtur
 8. Código no banco `$C0` a partir de `$C08000` (o reset em `$00:FFFC` só vê a metade alta). DBR = 0 para as portas; dados da ROM por endereçamento longo.
 9. Handshake de 3 bytes bastou: **o plano B de HDMA (1.7) não foi necessário** para o protótipo, mas a margem de CPU a 32 kHz é pequena (ver acima).
 
-**NÃO VALIDADO**: audição (nada foi ouvido); comparação amostra a amostra do DSP com `dsp_model.py render` (no lugar dela foram feitas a integridade do anel e a posição do DSP, que cobrem o transporte, não o timbre); `dsp_trace.lua` não foi usado para checar KON/pitch além de `envVolume`; hardware real, bsnes, flashcarts; PAL; 30 min; recuperação de underrun sob teste; emenda do fim da faixa para o início.
+**OUVIDO**: o usuário tocou `digitando.mp3` (3:15, mono, 32 kHz, 3,5 MB) na ROM gerada e confirmou que o áudio saiu bem (emulador; qual não foi informado). Teste de 12000 quadros: 0 subfluxos, folga mínima 928.
+
+**NÃO VALIDADO**: comparação amostra a amostra do DSP com `dsp_model.py render` (no lugar dela foram feitas a integridade do anel e a posição do DSP, que cobrem o transporte, não o timbre); `dsp_trace.lua` não foi usado para checar KON/pitch além de `envVolume`; hardware real, bsnes, flashcarts; PAL; 30 min; recuperação de underrun sob teste; emenda do fim da faixa para o início.
 
 ## Etapa 2 — Esqueleto da ROM (HiROM 4 MB)
 
