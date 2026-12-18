@@ -730,6 +730,27 @@ function usableEnd(size) { return size === 0x400000 ? size : 0x7E0000; }
 
 ---
 
+### 7.7 Resultado da etapa 7 (implementada)
+
+Código: `rom/cfg/exhirom8.cfg`, `rom/src/hdr_exhirom8.s` (cabeçalho, vetores e trampolins no banco `$40`), `rom/src/hdr_hirom4.s` (o cabeçalho de 4 MB saiu do `main.s`). Também `web/js/rom.js` e `tools/inject_table.py` (regiões de dados), `web/js/fit.js` (orçamento por região), `tools/build_site.mjs` (dois templates) e `tests/exhirom_test.lua`. `make` gera `build/exhirom8.sfc` e `build/manifest8.json`, `make test-ex8` roda o teste do emulador, `node tools/make_rom.mjs … --size 8` gera pela linha de comando, e o site tem a opção "8 MB ExHiROM".
+
+**Como ficou** (o mesmo objeto do 65816 serve às duas variantes; só o cabeçalho e o `.cfg` mudam):
+- O código, as tabelas e a fonte continuam no **banco `$C0`** (arquivo `0x000000`, FastROM). O cabeçalho (`$35`, `$0D`) fica no arquivo `0x40FFC0` com os vetores, e o banco `$00:8000-FFFF` espelha o `$40`. O reset e o NMI apontam para **trampolins** `jml` em `$00:FF80` que saltam para o código em `$C0`. Assim o 7.3 do esboço (código no banco `$40`) não foi necessário, e o código roda a 3,58 MHz como no 4 MB (os bancos `$40-$7D` são sempre lentos).
+- **Regiões de dados** no manifesto: `[0x10000, 0x400000)` = `$C1-$FF` e `[0x410000, 0x7E0000)` = `$41-$7D`. O banco `$40` fica reservado e `$7E/$7F` são WRAM. Orçamento: **7,75 MB** de dados, menos o maior espectro de uma faixa (o espectro não pode atravessar a fronteira e é empurrado para `$41`).
+- Endereço da CPU: `off < 0x400000 → $C00000 + off`, senão `= off`.
+- 65816: no `inc` do banco do ponteiro de leitura, `$FF + 1 = $00` vira `$41`. No seek (`set_src`), banco ≥ `$100` vira `banco − $BF`. O espectro é lido com aritmética linear e por isso não atravessa a fronteira (garantido pelo alocador).
+- O cabeçalho em `0xFFC0` fica todo `$FF` na ROM de 8 MB, para o emulador não confundir com HiROM.
+
+**VALIDADO** (Mesen2 sem interface):
+- O template de 8 MB liga pelo trampolim e mostra `NO TRACKS IN THIS ROM`. O cabeçalho confere (`$35`, 8 MB, checksum = soma real).
+- ROM de 8 MB com 3 faixas (digitando 32 kHz, 30 s a 32 kHz e 30 s a 16 kHz começando em `$FF:D458`): a faixa 3 **toca atravessando `$FF → $41`** (o ponteiro passou pelos dois bancos e nunca leu `$40` nem `$00`). O anel da ARAM confere com os blocos da faixa depois da fronteira (`check_ring.py`). **Seek de +10 s para depois da fronteira** cai no banco `$42` certo e o anel confere. O espectro lido de `$44:F328` bate com a ROM. 0 subfluxos e 0 erros.
+- **JS == Python, byte a byte**, numa ROM de 8 MB com 4,3 MB de blocos (uma faixa atravessa a fronteira, um espectro é empurrado). O banco `$40` fica intacto, exceto complemento e checksum. A leitura de volta é idêntica e ROM cheia dá erro.
+- Site (Brave headless): opção 8 MB, 3 arquivos (3,9 min) a 32 kHz (não caberiam em 4 MB a 32 kHz), download `snesamp-8mb.sfc`. A ROM tocou no Mesen2 (`smoke_test`).
+
+**NÃO VALIDADO**: bsnes e outros emuladores; **flashcarts** (o site avisa "flashcarts variam"); hardware; faixas de mais de 36 min (o índice do espectro é de 16 bits e o maior espectro descontado do orçamento cresce com a faixa).
+
+---
+
 ## Etapa 8 — Qualidade de áudio (decidida pelo ouvido)
 
 ### 8.1 Validadores automáticos (triagem, não veredito)

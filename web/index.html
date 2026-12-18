@@ -50,6 +50,7 @@
 
   .opts { display:flex; flex-wrap:wrap; gap:8px 20px; align-items:center; margin:12px 0; color:var(--mut); }
   .opts label { display:inline-flex; gap:8px; align-items:center; }
+  .hint { color:var(--warn); font-size:14px; max-width:65ch; margin:0 0 12px; }
   #meter { padding:12px; background:var(--card); border-radius:10px; max-width:100%; }
   .actions { display:flex; flex-wrap:wrap; gap:12px; align-items:center; margin:16px 0 8px; }
   #generate { position:relative; overflow:hidden; background:var(--acc); color:#08210f; font-weight:700; border:0; padding:10px 22px; font-size:16px; min-width:150px; z-index:0; }
@@ -94,7 +95,7 @@
 
   <div class="opts">
     <label>Tamanho da ROM
-      <select id="size"><option value="hirom4">4 MB (compatível com tudo)</option><option disabled>8 MB ExHiROM (em breve)</option></select>
+      <select id="size"><option value="hirom4">4 MB (compatível com tudo)</option><option value="exhirom8">8 MB ExHiROM (emuladores; flashcarts variam)</option></select>
     </label>
     <label>Pré-ênfase
       <select id="preemph"><option value="off">desligada</option><option value="soft">suave</option><option value="strong">forte</option></select>
@@ -103,6 +104,7 @@
     <label><input id="spectrum" type="checkbox" checked> espectro (usa ROM)</label>
   </div>
 
+  <p id="sizehint" class="hint" hidden>8 MB usa o mapeamento ExHiROM: funciona em emuladores (Mesen2, bsnes); em flashcarts depende do modelo. A opção de 4 MB funciona em tudo.</p>
   <div id="meter" role="status"></div>
   <div class="actions">
     <button id="generate" type="button" aria-disabled="true">Gerar ROM</button>

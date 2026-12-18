@@ -11,39 +11,59 @@ from fix_checksum import fix
 BLK = 9
 
 def cpu_addr(m, off):
-    return m["cpuBase"] + off                       # HiROM 4 MB; ExHiROM entra na etapa 7
+    """Arquivo -> CPU. HiROM: $C00000 + off. ExHiROM: a 2a metade (arquivo $400000+) fica em $40-$7D, endereco = off."""
+    return off if off >= 0x400000 else m["cpuBase"] + off
+
+def file_off(m, a):
+    return a - m["cpuBase"] if a >= m["cpuBase"] else a
+
+def regions(m):
+    return m.get("regions") or [[m["dataStart"], m["romSize"]]]
+
+INF = float("inf")
+def into_region(m, pos):
+    for s, e in regions(m):
+        if pos < s: return s
+        if pos < e: return pos
+    return INF
+
+def block_pos(m, pos):
+    bank = m["bankSize"]
+    while True:
+        if pos % bank > bank - BLK:
+            pos += bank - pos % bank
+        q = into_region(m, pos)
+        if q == pos or q == INF:
+            return q
+        pos = q
 
 def title_bytes(t, size=32):
     b = "".join(c if 32 <= ord(c) < 127 else "?" for c in t).encode("ascii")[:size - 1]
     return b + b"\0" * (size - len(b))
 
 def allocate(m, tracks):
-    """tracks: lista de (brr_bytes, espectro_bytes). Retorna [(brr_off, n_blocos, spec_off, spec_frames, fim)].
-    BRR: nenhum bloco cruza o fim de um banco (blocos so comecam em lo <= bankSize-9; o leitor pula quando lo >= bankSize-8);
-    cada faixa comeca em multiplo de 9 dentro do banco. Espectro: 8 bytes por quadro, alinhado a 8 (65536 e multiplo de 8,
-    entao nenhum quadro cruza banco), logo depois do BRR da faixa."""
-    bank = m["bankSize"]
-    cur, out = m["dataStart"], []
+    """tracks: lista de (brr, espectro). Mesmas regras de web/js/rom.js allocate(). Retorna [(inicio, n, spec_ini, spec_q, fim)]."""
+    bank, cur, out = m["bankSize"], m["dataStart"], []
     for brr, spec in tracks:
         assert len(brr) % BLK == 0 and len(spec) % 8 == 0
-        lo = cur % bank
-        if lo % BLK:
-            lo += BLK - lo % BLK
-        if lo > bank - BLK:
-            cur += bank - cur % bank
-        else:
-            cur = cur - cur % bank + lo
-        start, pos = cur, cur
-        for i in range(len(brr) // BLK):
-            if pos % bank > bank - BLK:
-                pos += bank - pos % bank
-            pos += BLK
+        if (cur % bank) % BLK:
+            cur += BLK - (cur % bank) % BLK
+        start = block_pos(m, cur)
+        pos = last = start
+        n = len(brr) // BLK
+        for _ in range(n):
+            last = pos
+            pos = block_pos(m, pos + BLK)
+        end = last + BLK if n else start
         sstart = 0
         if spec:
-            sstart = (pos + 7) // 8 * 8
-            pos = sstart + len(spec)
-        out.append((start, len(brr) // BLK, sstart, len(spec) // 8, pos))
-        cur = pos
+            sstart = into_region(m, -(-end // 8) * 8)
+            for rs, re_ in regions(m):
+                if rs <= sstart < re_ and sstart + len(spec) > re_:
+                    sstart = into_region(m, re_)
+            end = sstart + len(spec)
+        out.append((start, n, sstart, len(spec) // 8, end))
+        cur = end
     return out
 
 def build(rom, m, tracks):
@@ -52,13 +72,11 @@ def build(rom, m, tracks):
     data = [(open(t["brr"], "rb").read(), open(t["spectrum"], "rb").read() if t.get("spectrum") else b"") for t in tracks]
     plan = allocate(m, data)
     for i, (t, (d, sp), (start, n, sstart, sframes, end)) in enumerate(zip(tracks, data, plan)):
-        assert end <= m["romSize"], "ROM cheia"
+        assert end <= regions(m)[-1][1], "ROM cheia"
         pos = start
         for b in range(n):
-            if pos % m["bankSize"] > m["bankSize"] - BLK:
-                pos += m["bankSize"] - pos % m["bankSize"]
             rom[pos:pos + BLK] = d[b * BLK:(b + 1) * BLK]
-            pos += BLK
+            pos = block_pos(m, pos + BLK)
         if sp:
             rom[sstart:sstart + len(sp)] = sp
         meta = json.load(open(t["brr"] + ".json")) if os.path.exists(t["brr"] + ".json") else {}
@@ -92,13 +110,16 @@ def read_tracks(rom, m):
         t = m["titleTable"] + tidx * m["titleSize"]
         title = rom[t:t + m["titleSize"]].split(b"\0")[0].decode("ascii")
         # le os blocos pelo mesmo caminho do 65816 (pula o fim do banco quando lo >= bankSize - 8)
-        pos, blocks = addr - m["cpuBase"], bytearray()
-        for _ in range(n):
-            blocks += rom[pos:pos + BLK]
-            pos += BLK
-            if pos % m["bankSize"] >= m["bankSize"] - BLK + 1:
-                pos += m["bankSize"] - pos % m["bankSize"]
-        spec = rom[saddr - m["cpuBase"]:saddr - m["cpuBase"] + 8 * sframes] if saddr else b""
+        a, blocks = addr, bytearray()
+        for _ in range(n):                           # como o 65816: banco novo quando lo >= bankSize - 8; depois de $FF vem $41
+            o = file_off(m, a)
+            blocks += rom[o:o + BLK]
+            a += BLK
+            if (a & 0xFFFF) >= m["bankSize"] - BLK + 1:
+                a = (a & 0xFF0000) + 0x10000
+                if a == 0x1000000:
+                    a = 0x410000
+        spec = rom[file_off(m, saddr):file_off(m, saddr) + 8 * sframes] if saddr else b""
         out.append(dict(addr=addr, n_blocks=n, pitch=pitch, duration_s=dur, title=title, flags=flags, brr=bytes(blocks),
                         spec_addr=saddr, spec_frames=sframes, spectrum=bytes(spec), key_every=keyev))
     return out

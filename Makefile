@@ -5,10 +5,12 @@ LD65 ?= ld65
 B = build
 OBJ = $(B)/main.o $(B)/player.o $(B)/ppu.o $(B)/ui.o $(B)/data.o
 
-all: $(B)/hirom4.sfc $(B)/manifest.json
+all: $(B)/hirom4.sfc $(B)/manifest.json $(B)/exhirom8.sfc $(B)/manifest8.json
 
 $(B)/manifest.json: $(B)/hirom4.sfc tools/make_manifest.py
 	python3 tools/make_manifest.py $(B)/labels.txt $@ hirom4
+$(B)/manifest8.json: $(B)/exhirom8.sfc tools/make_manifest.py
+	python3 tools/make_manifest.py $(B)/labels8.txt $@ exhirom8
 
 # ROM com a tabela de faixas de tests/tracks_demo.json (referencia em Python do gerador; tela de teste)
 demo: all
@@ -55,12 +57,21 @@ $(B)/ui.o: rom/src/ui.s rom/src/hw.inc $(B)/skin.inc
 $(B)/data.o: rom/src/data.s
 	$(CA65) -g -I rom/src -o $@ $<
 
-$(B)/hirom4.sfc: $(OBJ) rom/cfg/hirom4.cfg tools/fix_checksum.py
-	$(LD65) -C rom/cfg/hirom4.cfg -o $@ -Ln $(B)/labels.txt -m $(B)/hirom4.map $(OBJ)
+$(B)/hdr_hirom4.o: rom/src/hdr_hirom4.s
+	$(CA65) -g -o $@ $<
+$(B)/hdr_exhirom8.o: rom/src/hdr_exhirom8.s
+	$(CA65) -g -o $@ $<
+
+$(B)/hirom4.sfc: $(OBJ) $(B)/hdr_hirom4.o rom/cfg/hirom4.cfg tools/fix_checksum.py
+	$(LD65) -C rom/cfg/hirom4.cfg -o $@ -Ln $(B)/labels.txt -m $(B)/hirom4.map $(OBJ) $(B)/hdr_hirom4.o
 	python3 tools/fix_checksum.py $@ 0xFFC0
+$(B)/exhirom8.sfc: $(OBJ) $(B)/hdr_exhirom8.o rom/cfg/exhirom8.cfg tools/fix_checksum.py
+	$(LD65) -C rom/cfg/exhirom8.cfg -o $@ -Ln $(B)/labels8.txt -m $(B)/exhirom8.map $(OBJ) $(B)/hdr_exhirom8.o
+	python3 tools/fix_checksum.py $@ 0x40FFC0
 
 # testes: unidade (Node), cabecalho, tela (lista de faixas) e player (Mesen2 sem interface)
-test: demo play edge
+test: demo play edge ex8
+	python3 tools/verify_header.py $(B)/exhirom8.sfc 0x40FFC0
 	node --test tests/js/*.test.mjs
 	python3 tools/verify_header.py $(B)/hirom4.sfc 0xFFC0
 	EXPECTED=$(B)/expected_screen.txt tools/run_mesen.sh $(B)/demo.sfc $(B)/out tests/screen_test.lua
@@ -69,6 +80,19 @@ test: demo play edge
 	tools/run_mesen.sh $(B)/play.sfc $(B)/play/out tests/underrun_test.lua
 	tools/run_mesen.sh $(B)/edge.sfc $(B)/edge/out tests/edge_test.lua
 	tools/run_mesen.sh $(B)/play.sfc $(B)/play/out tests/ui_test.lua
+	LABELS=$(CURDIR)/$(B)/labels8.txt EXPECTED=tests/expected_empty.txt tools/run_mesen.sh $(B)/exhirom8.sfc $(B)/out tests/screen_test.lua
+	$(MAKE) test-ex8
+
+# ROM de 8 MB (ExHiROM) com uma faixa atravessando $FF -> $41
+ex8: all
+	mkdir -p $(B)/ex8
+	node tools/make_rom.mjs $(B)/ex8/ex8.sfc digitando.mp3 tests/fixtures/musica30s.wav tests/fixtures/musica30s.wav --size 8 --pitches 0x1000,0x1000,0x800
+	python3 tools/rom_info.py $(B)/ex8/ex8.sfc $(B)/manifest8.json --brr 2 $(B)/ex8/t2.brr
+	python3 tools/verify_header.py $(B)/ex8/ex8.sfc 0x40FFC0
+test-ex8: ex8
+	LABELS=$(CURDIR)/$(B)/labels8.txt tools/run_mesen.sh $(B)/ex8/ex8.sfc $(B)/ex8/out tests/exhirom_test.lua
+	python3 tools/check_ring.py $(B)/ex8/out/aram_cruzou.bin $(B)/ex8/t2.brr
+	python3 tools/check_ring.py $(B)/ex8/out/aram_seek.bin $(B)/ex8/t2.brr
 
 # 10 min de emulacao (36000 quadros): deriva do relogio, trocas de faixa, sem subfluxo
 test-long: play
@@ -83,8 +107,8 @@ test-perf: all
 # template do site (sem musica) + pacote de JS classico em web/dist/site.js
 site:
 	$(MAKE) B=build/site
-	node tools/build_site.mjs build/site/hirom4.sfc build/site/manifest.json
+	node tools/build_site.mjs build/site
 
 clean:
 	rm -rf $(B)
-.PHONY: all clean test test-long test-perf demo play edge site
+.PHONY: all clean test test-long test-perf ex8 test-ex8 demo play edge site

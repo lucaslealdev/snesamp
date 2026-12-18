@@ -20,8 +20,17 @@ export function trackCost(sec, p, withSpectrum) {
   return b + wasteBound(b);
 }
 
-/** Orcamento: area de dados do template (dataStart ate usableEnd). */
-export const budgetOf = (m, usableEnd) => usableEnd - m.dataStart;
+/**
+ * Orcamento: bytes das regioes de dados do template (manifest.regions; sem elas, dataStart ate romSize). Com mais de uma regiao
+ * (ExHiROM), o espectro de uma faixa nao pode cruzar o fim de uma regiao e e empurrado para a seguinte: desconta, por fronteira,
+ * o maior espectro (que nao depende da taxa: 30 quadros/s).
+ */
+export function budgetOf(m, tracks = [], withSpectrum = true) {
+  const regions = m.regions || [[m.dataStart, m.romSize]];
+  const total = regions.reduce((a, [s, e]) => a + e - s, 0);
+  const maxSpec = withSpectrum ? Math.max(0, ...tracks.map((t) => spectrumBytes(t.sec))) : 0;
+  return total - (regions.length - 1) * maxSpec;
+}
 
 /**
  * tracks: [{sec, pitch?}] (pitch fixo = "travado" pelo usuario). Escolhe a MAIOR taxa comum (ate AUTO_MAX_PITCH) para as faixas

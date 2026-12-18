@@ -59,12 +59,13 @@ async function runDecodeQueue() {
 function plan() {
   const ok = state.items.filter((i) => i.mono);
   const tpl = TEMPLATES[state.size];
-  const budget = budgetOf(tpl.manifest, tpl.manifest.romSize);
-  const f = fit(ok.map((i) => ({ sec: i.sec, pitch: i.pitch || 0 })), budget, $("#spectrum").checked);
+  const req = ok.map((i) => ({ sec: i.sec, pitch: i.pitch || 0 }));
+  const budget = budgetOf(tpl.manifest, req, $("#spectrum").checked);
+  const f = fit(req, budget, $("#spectrum").checked);
   return { ok, budget, fit: f, tpl };
 }
 
-const sigNow = () => JSON.stringify([state.items.map((i) => [i.id, i.title, i.pitch]), $("#preemph").value, $("#normalize").checked, $("#spectrum").checked]);
+const sigNow = () => JSON.stringify([state.items.map((i) => [i.id, i.title, i.pitch]), state.size, $("#preemph").value, $("#normalize").checked, $("#spectrum").checked]);
 
 function render() {
   if (state.builtSig && !state.busy && state.builtSig !== sigNow()) {
@@ -126,11 +127,11 @@ function render() {
     meter.textContent = "Nenhuma faixa ainda. Arraste MP3, OGG, WAV, FLAC ou M4A para a caixa acima; o medidor mostra quanto da ROM cada faixa ocupa.";
   } else if (!p.fit) {
     meter.className = "err";
-    meter.textContent = `Nao cabe: ${minutes(p.ok.map((i) => ({ sec: i.sec }))).toFixed(1)} min nem a 6 kHz em ${fmtMB(p.budget)}. Remova faixas${state.size === "hirom4" ? " ou use 8 MB (em breve)" : ""}.`;
+    meter.textContent = `Nao cabe: ${minutes(p.ok.map((i) => ({ sec: i.sec }))).toFixed(1)} min nem a 6 kHz em ${fmtMB(p.budget)}. Remova faixas${state.size === "hirom4" ? " ou escolha 8 MB" : ""}.`;
   } else {
     meter.className = p.fit.warn.length ? "warn" : "";
     const pct = (p.fit.total / p.budget) * 100;
-    meter.textContent = `ROM ${fmtMB(p.fit.total + p.tpl.manifest.dataStart)} / ${fmtMB(p.tpl.manifest.romSize)} (${pct.toFixed(0)}% da area de dados) · ${minutes(p.ok.map((i) => ({ sec: i.sec }))).toFixed(1)} min · taxas: ${[...new Set(p.fit.pitches)].map(fmtRate).join(", ")}` +
+    meter.textContent = `Musica ${fmtMB(p.fit.total)} de ${fmtMB(p.budget)} livres na ROM de ${fmtMB(p.tpl.manifest.romSize)} (${pct.toFixed(0)}%) · ${minutes(p.ok.map((i) => ({ sec: i.sec }))).toFixed(1)} min · taxas: ${[...new Set(p.fit.pitches)].map(fmtRate).join(", ")}` +
       (p.fit.warn.length ? ` · aviso: ${p.fit.warn.length} faixa(s) abaixo de 8 kHz (som abafado)` : "");
   }
   gen.setAttribute("aria-disabled", String(!!why));
@@ -148,7 +149,7 @@ function whyNot(p) {
   }
   if (state.items.some((i) => i.failed)) return "Remova (✕) os arquivos que nao puderam ser abertos.";
   if (!p.ok.length) return "Adicione ao menos um arquivo de audio.";
-  if (!p.fit) return "As faixas nao cabem na ROM: remova algumas.";
+  if (!p.fit) return state.size === "hirom4" ? "As faixas nao cabem: remova algumas ou escolha 8 MB." : "As faixas nao cabem na ROM: remova algumas.";
   return "";
 }
 function flashWhy() { const w = $("#why"); w.classList.remove("flash"); void w.offsetWidth; w.classList.add("flash"); setTimeout(() => w.classList.remove("flash"), 900); }
@@ -190,7 +191,7 @@ function runWorker(job) {
 
 function setDownload(url) {
   const a = $("#download");
-  if (url) { a.href = url; a.download = "snesamp.sfc"; a.setAttribute("aria-disabled", "false"); }
+  if (url) { a.href = url; a.download = state.size === "exhirom8" ? "snesamp-8mb.sfc" : "snesamp.sfc"; a.setAttribute("aria-disabled", "false"); }
   else { a.href = "#"; a.removeAttribute("download"); a.setAttribute("aria-disabled", "true"); }
 }
 function updateButtonProgress() {
@@ -250,6 +251,7 @@ for (const ev of ["dragleave", "drop"]) drop.addEventListener(ev, () => drop.cla
 drop.addEventListener("drop", (e) => { if (e.dataTransfer.files.length) { e.preventDefault(); addFiles([...e.dataTransfer.files]); } });
 $("#files").addEventListener("change", (e) => { addFiles([...e.target.files]); e.target.value = ""; });
 for (const id of ["#spectrum", "#preemph", "#normalize"]) $(id).addEventListener("change", render);
+$("#size").addEventListener("change", () => { state.size = $("#size").value; $("#sizehint").hidden = state.size !== "exhirom8"; render(); });
 $("#generate").addEventListener("click", () => {
   const why = whyNot(plan());
   if (why) { $("#why").textContent = why; flashWhy(); return; }

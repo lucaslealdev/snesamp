@@ -3,9 +3,33 @@
 export const BLK = 9;
 export const DEFAULT_SEED = 0xACE1;     // semente do embaralhamento (LCG do player), guardada no bloco de informacoes (+8)
 
-export const cpuAddr = (m, off) => m.cpuBase + off;           // HiROM 4 MB; ExHiROM entra na etapa 7
-/** Fim da area utilizavel para dados (arquivo). */
-export const usableEnd = (m) => m.romSize;
+/** Deslocamento no arquivo -> endereco da CPU. HiROM: $C00000 + off. ExHiROM: a 2a metade (arquivo $400000+) fica nos bancos
+ *  $40-$7D, ou seja, endereco = deslocamento. */
+export const cpuAddr = (m, off) => (off >= 0x400000 ? off : m.cpuBase + off);
+/** Endereco da CPU -> deslocamento no arquivo (inverso de cpuAddr). */
+export const fileOff = (m, a) => (a >= m.cpuBase ? a - m.cpuBase : a);
+/** Fim da ultima regiao de dados (arquivo). */
+export const usableEnd = (m) => regionsOf(m).at(-1)[1];
+export const regionsOf = (m) => m.regions || [[m.dataStart, m.romSize]];
+/** Bytes disponiveis para audio e espectro. */
+export const dataBytes = (m) => regionsOf(m).reduce((a, [s, e]) => a + e - s, 0);
+/** Se pos esta fora das regioes de dados, vai para o inicio da proxima (Infinity se acabou). */
+function intoRegion(m, pos) {
+  for (const [s, e] of regionsOf(m)) { if (pos < s) return s; if (pos < e) return pos; }
+  return Infinity;
+}
+/** Posicao valida para um bloco BRR: nao cruza o fim do banco (o leitor pula quando lo >= bankSize - 8) e esta numa regiao. */
+function blockPos(m, pos) {
+  for (;;) {
+    if (pos % m.bankSize > m.bankSize - BLK) pos += m.bankSize - (pos % m.bankSize);
+    const q = intoRegion(m, pos);
+    if (q === pos) return pos;
+    pos = q;
+    if (pos === Infinity) return pos;
+  }
+}
+/** Proximo bloco depois de um bloco em pos (mesma regra do 65816: banco novo quando lo >= bankSize - 8; $FF -> $41). */
+function nextBlock(m, pos) { return blockPos(m, pos + BLK); }
 
 export function titleBytes(t, size = 32) {
   const b = new Uint8Array(size);
@@ -18,7 +42,10 @@ export function titleBytes(t, size = 32) {
   return b;
 }
 
-/** tracks: [{brr: Uint8Array, spectrum?: Uint8Array}] -> [{start, nBlocks, specStart, specFrames, end}] */
+/** tracks: [{brr: Uint8Array, spectrum?: Uint8Array}] -> [{start, nBlocks, specStart, specFrames, end}]
+ *  Regras (iguais em tools/inject_table.py): a faixa comeca em multiplo de 9 dentro do banco; nenhum bloco cruza banco nem sai
+ *  das regioes de dados; o espectro (8 B por quadro, alinhado a 8) vem logo depois e nao cruza o fim de uma regiao (o 65816 le
+ *  o espectro com aritmetica linear de 24 bits, que nao pula de $FF para $41). end = Infinity se nao coube. */
 export function allocate(m, tracks) {
   const bank = m.bankSize;
   let cur = m.dataStart;
@@ -26,18 +53,22 @@ export function allocate(m, tracks) {
     const spec = spectrum || new Uint8Array(0);
     if (brr.length % BLK || spec.length % 8) throw new Error("tamanho de BRR/espectro invalido");
     let lo = cur % bank;
-    if (lo % BLK) lo += BLK - (lo % BLK);
-    cur = lo > bank - BLK ? cur + bank - (cur % bank) : cur - (cur % bank) + lo;
-    const start = cur;
-    let pos = cur;
-    for (let i = 0; i < brr.length / BLK; i++) {
-      if (pos % bank > bank - BLK) pos += bank - (pos % bank);
-      pos += BLK;
-    }
+    if (lo % BLK) cur += BLK - (lo % BLK);
+    const start = blockPos(m, cur);
+    let pos = start, last = start;
+    const n = brr.length / BLK;
+    for (let i = 0; i < n; i++) { last = pos; pos = nextBlock(m, pos); }
+    let end = n ? last + BLK : start;
     let specStart = 0;
-    if (spec.length) { specStart = Math.ceil(pos / 8) * 8; pos = specStart + spec.length; }
-    cur = pos;
-    return { start, nBlocks: brr.length / BLK, specStart, specFrames: spec.length / 8, end: pos };
+    if (spec.length) {
+      specStart = intoRegion(m, Math.ceil(end / 8) * 8);
+      const reg = regionsOf(m).find(([s, e]) => specStart >= s && specStart < e);
+      if (reg && specStart + spec.length > reg[1]) specStart = intoRegion(m, reg[1]);
+      end = specStart + spec.length;
+    }
+    if (!Number.isFinite(end) || !Number.isFinite(start)) end = Infinity;
+    cur = end;
+    return { start, nBlocks: n, specStart, specFrames: spec.length / 8, end };
   });
 }
 
@@ -66,12 +97,11 @@ export function buildRom(tpl, tracks, seed = DEFAULT_SEED) {
   const dv = new DataView(rom.buffer);
   tracks.forEach((t, i) => {
     const p = plan[i];
-    if (p.end > usableEnd(m)) throw new Error("ROM cheia");
+    if (!(p.end <= usableEnd(m))) throw new Error("ROM cheia");
     let pos = p.start;
     for (let b = 0; b < p.nBlocks; b++) {
-      if (pos % m.bankSize > m.bankSize - BLK) pos += m.bankSize - (pos % m.bankSize);
       rom.set(t.brr.subarray(b * BLK, (b + 1) * BLK), pos);
-      pos += BLK;
+      pos = nextBlock(m, pos);
     }
     if (t.spectrum && t.spectrum.length) rom.set(t.spectrum, p.specStart);
     if (!(t.durationS >= 0 && t.durationS <= 5999)) throw new Error("duracao fora de 0..5999 s");
@@ -109,15 +139,17 @@ export function readTracks(rom, m) {
     const tidx = dv.getUint16(o + 20, true), t = m.titleTable + tidx * m.titleSize;
     let e = t; while (rom[e]) e++;
     const brr = new Uint8Array(n * BLK);
-    let pos = addr - m.cpuBase;
+    // le como o 65816: depois de cada bloco, banco novo quando lo >= bankSize - 8; o banco depois de $FF e o $41
+    let a = addr;
     for (let b = 0; b < n; b++) {
-      brr.set(rom.subarray(pos, pos + BLK), b * BLK);
-      pos += BLK;
-      if (pos % m.bankSize >= m.bankSize - BLK + 1) pos += m.bankSize - (pos % m.bankSize);
+      const off = fileOff(m, a);
+      brr.set(rom.subarray(off, off + BLK), b * BLK);
+      a += BLK;
+      if ((a & 0xFFFF) >= m.bankSize - BLK + 1) { a = (a & 0xFF0000) + 0x10000; if (a === 0x1000000) a = 0x410000; }
     }
     out.push({ addr, nBlocks: n, pitch: dv.getUint16(o + 6, true), durationS: dv.getUint16(o + 18, true),
       title: String.fromCharCode(...rom.subarray(t, e)), brr, specFrames: sframes,
-      spectrum: saddr ? rom.slice(saddr - m.cpuBase, saddr - m.cpuBase + 8 * sframes) : new Uint8Array(0) });
+      spectrum: saddr ? rom.slice(fileOff(m, saddr), fileOff(m, saddr) + 8 * sframes) : new Uint8Array(0) });
   }
   return out;
 }

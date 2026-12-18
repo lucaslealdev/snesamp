@@ -305,6 +305,9 @@ send_block:
     stz src
     sep #$20
     inc src+2
+    bne @nb                     ; $FF + 1 = $00: ExHiROM continua no banco $41 (o $40 tem o cabecalho)
+    lda #$41
+    sta src+2
 @nb:
     rep #$20
     inc wext
@@ -796,6 +799,12 @@ set_src:
     inc bnk
     bra @lp
 @fin:
+    lda bnk
+    cmp #$0100
+    bcc @bk
+    sbc #($100 - $41)           ; passou de $FF: segue em $41 (ExHiROM)
+    sta bnk
+@bk:
     lda klo
     asl
     asl

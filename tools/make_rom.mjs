@@ -10,12 +10,14 @@ import { fit, budgetOf, PITCHES, fmtRate } from "../web/js/fit.js";
 import { parseId3, displayTitle } from "../web/js/id3.js";
 
 const args = process.argv.slice(2), files = [], opt = { preemph: "off", spectrum: true, template: "build/hirom4.sfc", manifest: "build/manifest.json" };
+// --size 8: usa o template ExHiROM de 8 MB (build/exhirom8.sfc + build/manifest8.json)
 for (let i = 0; i < args.length; i++) {
   if (args[i] === "--pitch") opt.pitch = Number(args[++i]);
   else if (args[i] === "--skip") opt.skip = args[++i].split(",").map(Number);
   else if (args[i] === "--pitches") opt.pitches = args[++i].split(",").map(Number);
   else if (args[i] === "--preemph") opt.preemph = args[++i];
   else if (args[i] === "--no-spectrum") opt.spectrum = false;
+  else if (args[i] === "--size") { if (args[++i] === "8") { opt.template = "build/exhirom8.sfc"; opt.manifest = "build/manifest8.json"; } }
   else if (args[i] === "--template") opt.template = args[++i];
   else if (args[i] === "--manifest") opt.manifest = args[++i];
   else files.push(args[i]);
@@ -40,8 +42,9 @@ const inputs = files.map((p) => {
   const d = decode(p), tags = parseId3(new Uint8Array(readFileSync(p).subarray(0, 1 << 16)));
   return { ...d, title: displayTitle(tags, basename(p)), sec: d.mono.length / d.rate };
 });
-const budget = budgetOf(manifest, manifest.romSize);
-const plan = opt.pitches ? { pitches: inputs.map((_, i) => opt.pitches[i % opt.pitches.length]) } : opt.pitch ? { pitches: inputs.map(() => opt.pitch) } : fit(inputs.map((t) => ({ sec: t.sec })), budget, opt.spectrum);
+const req = inputs.map((t) => ({ sec: t.sec }));
+const budget = budgetOf(manifest, req, opt.spectrum);
+const plan = opt.pitches ? { pitches: inputs.map((_, i) => opt.pitches[i % opt.pitches.length]) } : opt.pitch ? { pitches: inputs.map(() => opt.pitch) } : fit(req, budget, opt.spectrum);
 if (!plan) { console.error("nem a menor taxa (6 kHz) cabe: remova faixas"); process.exit(1); }
 const tracks = inputs.map((t, i) => {
   const r = processTrack(t.mono, t.rate, { pitch: plan.pitches[i], preemph: opt.preemph, spectrum: opt.spectrum }, () => {});

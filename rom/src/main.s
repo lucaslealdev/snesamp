@@ -4,6 +4,7 @@
 .include "hw.inc"
 .import init_ppu, load_text_screen, ui_flush
 .import player_init, player_frame, mark, frames
+.export reset, nmi
 
 .segment "CODE"
 reset:
@@ -53,23 +54,3 @@ nmi:
     inc frames
     pla
     rti
-
-.segment "HEADER"
-    .byte "SNESAMP"
-    .res 14, $20
-    .byte $31                   ; HiROM, FastROM (codigo e dados em $C0-$FF a 3,58 MHz)
-    .byte $00
-    .byte $0C                   ; 4 MB
-    .byte $00
-    .byte $01                   ; NTSC
-    .byte $00, $00
-    .word $FFFF, $0000
-    .res 4, $FF
-
-.segment "VECTORS"
-    .word 0, 0, 0, .loword(nmi), 0, 0
-    .word 0, 0
-    .word 0, 0, 0, .loword(nmi), .loword(reset), 0
-
-.segment "STREAM"
-    .byte $FF                   ; forca o preenchimento de $C10000 ate o fim da ROM (4 MB)

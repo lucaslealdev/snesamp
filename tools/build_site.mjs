@@ -1,26 +1,29 @@
 #!/usr/bin/env node
 // Empacota o site em UM script classico (web/dist/site.js): abre por file:// (modulos ES e workers por arquivo sao bloqueados la).
-// Embute o template da ROM (so o prefixo de 128 KB; o resto e $FF) e o codigo do worker (como texto, para Blob URL).
-// Uso: node tools/build_site.mjs [template=build/site/hirom4.sfc] [manifest=build/site/manifest.json]
+// Embute os templates da ROM e o codigo do worker (como texto, para Blob URL).
 import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { dirname, resolve, relative } from "node:path";
 
-const tplPath = process.argv[2] || "build/site/hirom4.sfc", manPath = process.argv[3] || "build/site/manifest.json";
-const PREFIX = 0x20000;
-const rom = readFileSync(tplPath), manifest = JSON.parse(readFileSync(manPath, "utf8"));
-for (let i = PREFIX; i < rom.length; i++) if (rom[i] !== 0xFF) throw new Error(`template com dados em 0x${i.toString(16)}: so o prefixo de 128 KB pode ter conteudo`);
-if (rom.length !== manifest.romSize) throw new Error("tamanho do template != manifesto");
-
-const siteData = (workerSrc) => `export const TEMPLATES = {
-  hirom4: (() => {
-    const bin = atob(${JSON.stringify(rom.subarray(0, PREFIX).toString("base64"))});
+// Uso: node tools/build_site.mjs pasta_build   (le hirom4.sfc/manifest.json e exhirom8.sfc/manifest8.json)
+const dir = process.argv[2] || "build/site";
+const variants = [["hirom4", "hirom4.sfc", "manifest.json"], ["exhirom8", "exhirom8.sfc", "manifest8.json"]];
+// Embute so os bancos de 64 KB que nao sao todo $FF (codigo e tabelas no $C0; cabecalho e trampolins no $40 do ExHiROM).
+function embed([name, romFile, manFile]) {
+  const rom = readFileSync(`${dir}/${romFile}`), manifest = JSON.parse(readFileSync(`${dir}/${manFile}`, "utf8"));
+  if (rom.length !== manifest.romSize) throw new Error(`${romFile}: tamanho != manifesto`);
+  const chunks = [];
+  for (let b = 0; b < rom.length; b += 0x10000) {
+    const c = rom.subarray(b, b + 0x10000);
+    if (c.some((v) => v !== 0xFF)) chunks.push([b, c.toString("base64")]);
+  }
+  if (chunks.length > 2) throw new Error(`${romFile}: dados em ${chunks.length} bancos (esperado <= 2)`);
+  return `  ${name}: (() => {
     const bytes = new Uint8Array(${rom.length}).fill(0xFF);
-    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    for (const [at, b64] of ${JSON.stringify(chunks)}) { const bin = atob(b64); for (let i = 0; i < bin.length; i++) bytes[at + i] = bin.charCodeAt(i); }
     return { bytes, manifest: ${JSON.stringify(manifest)} };
-  })(),
-};
-export const WORKER_SRC = ${JSON.stringify(workerSrc)};
-`;
+  })(),`;
+}
+const siteData = (workerSrc) => `export const TEMPLATES = {\n${variants.map(embed).join("\n")}\n};\nexport const WORKER_SRC = ${JSON.stringify(workerSrc)};\n`;
 
 function bundle(entry, virtual = {}) {
   const mods = new Map(), order = [];
@@ -49,4 +52,4 @@ const workerSrc = `(() => {\n${bundle(resolve(root, "brr.worker.js"))}\n})();`;
 const site = `(() => {\n"use strict";\n${bundle(resolve(root, "app.js"), { [resolve(root, "site-data.js")]: siteData(workerSrc) })}\n})();\n`;
 mkdirSync("web/dist", { recursive: true });
 writeFileSync("web/dist/site.js", site);
-console.log(`web/dist/site.js: ${(site.length / 1024).toFixed(0)} KB (template ${manifest.variant}, prefixo ${PREFIX >> 10} KB)`);
+console.log(`web/dist/site.js: ${(site.length / 1024).toFixed(0)} KB (templates ${variants.map((v) => v[0]).join(", ")})`);

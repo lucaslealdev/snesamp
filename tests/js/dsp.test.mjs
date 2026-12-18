@@ -45,7 +45,7 @@ test("mixToMono faz a media dos canais na escala int16", () => {
   assert.deepEqual(Array.from(m), [16384, 16384]);
 });
 
-const m4 = { dataStart: 0x10000 }, B4 = budgetOf(m4, 4 << 20);
+const m4 = { dataStart: 0x10000, romSize: 4 << 20 }, B4 = budgetOf(m4);
 test("fit: 3 min a 32 kHz, 5 min a 22 kHz (D10); 15 min so a 6 kHz; 20 min nao cabem; 30 faixas de 30 s", () => {
   assert.equal(fit([{ sec: 180 }], B4).pitches[0], 0x1000);
   assert.equal(fit([{ sec: 300 }], B4).pitches[0], 0xB00);                      // 32 kHz nao cabe: 22 kHz

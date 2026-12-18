@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Usa o site de verdade num navegador headless (CDP): escolhe arquivos, espera a decodificacao, gera e baixa a ROM.
-// Uso: node tools/browser_generate.mjs saida.sfc arq1.mp3 [arq2 ...]   (BROWSER=caminho para trocar o navegador)
+// Uso: node tools/browser_generate.mjs saida.sfc arq1.mp3 [arq2 ...]   (BROWSER=caminho para trocar o navegador; SIZE=8 para 8 MB)
 import { spawn } from "node:child_process";
 import { resolve, join } from "node:path";
 import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
@@ -35,6 +35,7 @@ try {
   await until("document.readyState === 'complete' && document.querySelector('#files')", "pagina");
   const doc = await send("DOM.getDocument");
   const inp = await send("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#files" });
+  if (process.env.SIZE === "8") await ev("(() => { const s = document.querySelector('#size'); s.value = 'exhirom8'; s.dispatchEvent(new Event('change')); return s.value; })()");
   await send("DOM.setFileInputFiles", { files: files.map((f) => resolve(f)), nodeId: inp.nodeId });
   await until("document.querySelectorAll('#list li').length === " + files.length + " && document.querySelector('#generate').getAttribute('aria-disabled') === 'false'", "decodificacao");
   console.log("lista:", await ev("[...document.querySelectorAll('#list li')].map(li => li.querySelector('input').value + ' | ' + li.querySelector('.dur').textContent).join('\\n')"));
