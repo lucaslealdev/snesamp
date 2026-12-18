@@ -3,9 +3,9 @@ export const PITCHES = [0x300, 0x400, 0x580, 0x800, 0xB00, 0x1000];
 export const rateOf = (p) => (p * 32000) / 4096;
 export const SPECTRUM_FPS = 30;
 export const WARN_BELOW_PITCH = 0x400;              // abaixo de 8 kHz: aviso
-// D10 (PLANO.md): padrao provisorio de 16 kHz. O modo automatico nunca passa disso; taxas maiores so por escolha manual
-// da faixa. Rever apos a interface (etapa 6.7), quando o custo de CPU com a UI estiver medido.
-export const AUTO_MAX_PITCH = 0x800;
+// D10 (PLANO.md, revisada na etapa 6.7 com a CPU medida): o automatico tenta 32 kHz; se nao couber, 22 kHz; depois desce
+// (16, 11, 8, 6 kHz) ate caber. Todas as faixas automaticas ficam na mesma taxa.
+export const AUTO_MAX_PITCH = 0x1000;
 
 /** Bytes de BRR de uma faixa de `sec` segundos no pitch p (mesma conta do codificador: ceil(amostras/16) blocos de 9 B). */
 export const brrBytes = (sec, p) => Math.ceil(Math.round(sec * rateOf(p)) / 16) * 9;

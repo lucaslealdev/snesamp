@@ -37,7 +37,7 @@ Os trechos de código são **esboços curtos** para fixar a ideia. Nenhum está 
 | D7 | Gerador: **JS sem dependências**, ES modules, encoder BRR num Web Worker | O site funciona offline e não envia nada a servidor. |
 | D8 | Toolchain: **ca65/ld65** (65816), **asar** (SPC700), **Mesen2 sem interface** para testes | Segue as skills `snes-criacao` e `snes-musica`. |
 | D9 | Alvo de validação: **emulador** (Mesen2, depois bsnes). Hardware real fica como "não validado" até alguém testar | Regra de honestidade da skill. |
-| D10 | **Taxa padrão provisória: 16 kHz** (`pitch $0800`). 32 kHz continua suportado | Decisão do usuário. Em 16 kHz o streaming gasta ≈ 0,27 quadro (medido). O número de 32 kHz (≈ 0,54) é extrapolado e pode estar errado. **Rever depois da interface da etapa 6**, medindo o custo real de 32 kHz com a UI rodando (ver 6.7). |
+| D10 | **Modo automático: 32 kHz se couber, senão 22 kHz, senão desce (16, 11, 8, 6)** (decidido na etapa 6.7; antes era 16 kHz provisório) | Decisão do usuário depois da medição com a interface completa (6.8): pior quadro 0,80 a 32 kHz, 0,60 a 22 kHz, 0,49 a 16 kHz, sem quadros atrasados nem subfluxo. |
 
 ### 0.3 Estrutura de pastas
 
@@ -516,7 +516,7 @@ Código em `web/js/`: `brr.js`, `dsp.js` (mono, reamostragem, limitador, checage
 3. **O template do site não tem música**. (Na 4.11 original o player tocava a faixa 0 da tabela; a etapa 5 trocou isso pelo player completo e removeu a faixa fixa.)
 4. **Pré-ênfase**: o FIR é o mesmo para todas as taxas (a resposta da gaussiana, relativa à taxa da amostra, não depende do pitch); há duas intensidades (4 e 9 dB) de `dsp_model.py preemph_fir`. Nenhuma foi ouvida.
 5. **Normalização**: pico em 30000 antes do limitador (opção do site). O loudness por LUFS fica para a etapa 8.3.
-6. **D10 aplicado**: o modo automático nunca passa de 16 kHz (`AUTO_MAX_PITCH`); taxas maiores só pela escolha manual da faixa.
+6. **D10 aplicado**: na etapa 4 o automático parava em 16 kHz. Depois da medição da 6.8 o teto subiu para 32 kHz (ver D10).
 7. **Espectro**: 8 B por quadro, 30 quadros/s, alocado logo depois do BRR de cada faixa (alinhado a 8 B). O player ainda não o lê (etapa 5.5/6). As barras acima do Nyquist da taxa ficam vazias (a 16 kHz, só 8 kHz de banda); revisar na etapa 6.
 8. O manifesto ganhou `cpuBase`, `recordSize`, `titleSize`, `blocksPerBank`, `blockSize`, `bankSize`; o JS não tem nenhum endereço escrito à mão.
 
@@ -677,7 +677,7 @@ O que tornou isso possível (a primeira versão da interface atrasava metade dos
 
 O custo restante é quase todo do **handshake com o SPC700**, cerca de 3,6 linhas por bloco (o SPC700 é o gargalo: ~60 ciclos dele por aperto). Para subir a folga ou abrir espaço para estéreo, o próximo passo é o plano B de HDMA (1.7).
 
-**Decisão D10 pendente com o usuário**: a medição permite subir o teto automático de 16 para 22 ou 32 kHz.
+**Decisão D10 (usuário, depois da medição)**: o automático tenta 32 kHz; se não couber, 22 kHz; se nem isso couber, desce pelas taxas menores. `AUTO_MAX_PITCH = $1000` em `web/js/fit.js`.
 
 **Mudanças em relação ao esboço**: o **gradiente por HDMA na barra de título foi descartado**. Escrever CGRAM por HDMA a cada linha deixava a cor 0 errada na tela inteira (o CGADD volta a apontar para outra entrada entre as escritas). O degradê virou 14 cores fixas da paleta 1. A fonte continua a font8x8 só ASCII; os acentos de 6.3 ficam para quando o gerador converter Latin-1. O mouse e a animação dos botões ao segurar ficaram de fora.
 
