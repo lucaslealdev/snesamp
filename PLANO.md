@@ -814,6 +814,7 @@ Código: `rom/cfg/exhirom8.cfg`, `rom/src/hdr_exhirom8.s` (cabeçalho, vetores e
 - **Pré-ênfase automática** (padrão do site): **forte até 16 kHz, suave em 22 e 32 kHz**. A suave ganhou da desligada a 22 e a 32 kHz, e a forte empatou nas duas.
 - **Piso do automático: 8 kHz** (`AUTO_MIN_PITCH`): 8 kHz empatou com 11 kHz e 6 kHz perdeu. Se nem 8 kHz couber, o site diz que não cabe e sugere 8 MB ou remover faixas. 6 kHz continua disponível só escolhendo a taxa na faixa, com o aviso de som abafado. Esta é a minha leitura do "6 kHz perdeu", já que não houve observação; a mudança é de uma linha se o usuário quiser 6 kHz de volta no automático.
 - **Taxas do automático**: 32 → 22 → 16 → 11 → 8 kHz (D10 + piso).
+- **Sobra de espaço** (pedido do usuário): depois de achar a maior taxa comum que cabe, o espaço que sobra sobe **um degrau** no **maior número possível de faixas**, das mais curtas (as mais baratas de subir) para as mais longas, com a ordem da playlist no empate. Faixas com taxa escolhida à mão não mudam. Exemplo medido no site: digitando (3:16) + 30 s + 10 s em 4 MB → base 22 kHz, as duas curtas sobem para 32 kHz, ocupando 3,05 de 3,94 MB. Testes em `tests/js/dsp.test.mjs` (total ≤ orçamento, só um degrau, as que sobem são as mais curtas).
 - **Volume**: LUFS a -14, com o ajuste perceptivo nas taxas baixas (ver acima).
 - **8.4 Fim de faixa**: rampa de 50 ms até zero no fim de cada faixa (no pipeline, depois do ganho), para a troca no mesmo anel não estalar.
 

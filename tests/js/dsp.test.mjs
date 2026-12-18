@@ -55,7 +55,7 @@ test("fit: 3 min a 32 kHz, 5 min a 22 kHz (D10); piso automatico de 8 kHz; 30 fa
   assert.equal(fit([{ sec: 1000 }], B4), null);                         // 6 kHz caberia, mas nao entra no automatico
   assert.equal(fit([{ sec: 1000, pitch: 0x300 }], B4).pitches[0], 0x300);   // manual pode
   assert.deepEqual(fit([{ sec: 1000, pitch: 0x300 }], B4).warn, [0]);  // abaixo de 8 kHz: aviso
-  assert.equal(fit(Array.from({ length: 30 }, () => ({ sec: 25 })), B4).pitches[0], 0x400);
+  assert.equal(fit(Array.from({ length: 30 }, () => ({ sec: 25 })), B4).base, 0x400);           // igualadas em 8 kHz (algumas sobem para 11)
 });
 test("fit: sem espectro libera ROM; faixa travada fica, as outras rebaixam; custo >= bytes reais", () => {
   const sem = fit([{ sec: 700 }, { sec: 100 }], B4, false), com = fit([{ sec: 700 }, { sec: 100 }], B4, true);
@@ -133,4 +133,30 @@ test("normalizacao por LUFS: faixas com 18 dB de diferenca saem no mesmo nivel; 
   assert.ok(Math.abs(l[0] - (LUFS_TARGET + perceptualDb(16000))) < 1.5, `nivel ${l[0].toFixed(2)} perto do alvo`);
   assert.equal(autoPreemph(0x400), "strong"); assert.equal(autoPreemph(0x800), "strong"); assert.equal(autoPreemph(0xB00), "soft");
   assert.equal(processTrack(Float64Array.from(alta), 32000, { pitch: 0x1000, spectrum: false }).preemph, "soft");
+});
+
+test("fit: depois de igualar, sobe um degrau no maior numero de faixas que couber (as mais curtas primeiro)", () => {
+  // 3 faixas: a 16 kHz cabem; a 22 kHz nao. Sobra espaco para subir as duas curtas, nao a longa.
+  const tr = [{ sec: 300 }, { sec: 60 }, { sec: 40 }];
+  const r = fit(tr, B4);
+  assert.equal(r.base, 0x800);
+  assert.deepEqual(r.pitches, [0x800, 0xB00, 0xB00]);
+  assert.ok(r.total <= B4);
+  // cabe todo mundo a 22 kHz: sobe tudo para 32 kHz se couber, senao a maior parte
+  const r2 = fit([{ sec: 60 }, { sec: 60 }, { sec: 60 }], B4);
+  assert.equal(r2.base, 0x1000); assert.deepEqual(r2.pitches, [0x1000, 0x1000, 0x1000]);
+  // faixa travada nao sobe; a mais longa so sobe se couber
+  const r3 = fit([{ sec: 300, pitch: 0x400 }, { sec: 200 }], B4);
+  assert.equal(r3.pitches[0], 0x400);
+  // o total nunca passa do orcamento e cada faixa sobe no maximo um degrau acima da base
+  for (const n of [5, 12, 18]) {
+    const many = Array.from({ length: n }, (_, i) => ({ sec: 10 + ((i * 37) % 60) }));
+    const m = fit(many, B4);
+    assert.ok(m.total <= B4);
+    const ups = m.pitches.filter((q) => q !== m.base);
+    assert.ok(ups.every((q) => q === PITCHES[PITCHES.indexOf(m.base) + 1]));
+    // as que subiram sao as mais curtas
+    const cut = Math.max(-1, ...m.pitches.map((q, i) => (q !== m.base ? many[i].sec : -1)));
+    assert.ok(m.pitches.every((q, i) => q !== m.base || many[i].sec >= cut || cut < 0));
+  }
 });

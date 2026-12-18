@@ -35,17 +35,30 @@ export function budgetOf(m, tracks = [], withSpectrum = true) {
 }
 
 /**
- * tracks: [{sec, pitch?}] (pitch fixo = "travado" pelo usuario). Escolhe a MAIOR taxa comum (ate AUTO_MAX_PITCH) para as faixas
- * nao travadas tal que tudo caiba. Retorna {pitches: [...], total, budget, warn: [indices abaixo de 8 kHz]} ou null se nem a menor cabe.
+ * tracks: [{sec, pitch?}] (pitch fixo = "travado" pelo usuario). 1) Escolhe a MAIOR taxa comum (entre AUTO_MIN_PITCH e
+ * AUTO_MAX_PITCH) para as faixas nao travadas tal que tudo caiba. 2) Com o que sobrar, sobe um degrau em quantas faixas couber. Retorna {pitches: [...], total, budget, warn: [indices abaixo de 8 kHz]} ou null se nem a menor cabe.
  */
 export function fit(tracks, budget, withSpectrum = true) {
   const costOf = (p) => tracks.reduce((a, t) => a + trackCost(t.sec, t.pitch || p, withSpectrum), 0);
-  for (const p of PITCHES.filter((q) => q <= AUTO_MAX_PITCH && q >= AUTO_MIN_PITCH).reverse()) {
-    const total = costOf(p);
-    if (total <= budget) {
-      const pitches = tracks.map((t) => t.pitch || p);
-      return { pitches, total, budget, warn: pitches.flatMap((q, i) => (q < WARN_BELOW_PITCH ? [i] : [])) };
+  const auto = PITCHES.filter((q) => q <= AUTO_MAX_PITCH && q >= AUTO_MIN_PITCH);
+  for (const p of [...auto].reverse()) {
+    let total = costOf(p);
+    if (total > budget) continue;
+    const pitches = tracks.map((t) => t.pitch || p);
+    // Sobrou espaco: sobe um degrau de taxa no maior numero possivel de faixas automaticas. As mais baratas de subir
+    // (as mais curtas) vem primeiro; em empate, a ordem da playlist.
+    const up = auto[auto.indexOf(p) + 1];
+    if (up) {
+      const cand = tracks.map((t, i) => ({ i, d: trackCost(t.sec, up, withSpectrum) - trackCost(t.sec, p, withSpectrum) }))
+        .filter((c) => !tracks[c.i].pitch)
+        .sort((x, y) => x.d - y.d || x.i - y.i);
+      for (const c of cand) {
+        if (total + c.d > budget) break;
+        total += c.d;
+        pitches[c.i] = up;
+      }
     }
+    return { pitches, total, budget, base: p, warn: pitches.flatMap((q, i) => (q < WARN_BELOW_PITCH ? [i] : [])) };
   }
   return null;
 }
