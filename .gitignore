@@ -4,4 +4,3 @@ tests/fixtures/*.brr
 tests/fixtures/*.brr.json
 *.sfc
 *.mp3
-web/dist/

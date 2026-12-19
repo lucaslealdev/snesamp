@@ -48,12 +48,12 @@ emu.addEventCallback(function()
   end
   if frame % 6000 == 0 then
     local real = (frame - start_q) / FPS
-    f:write(string.format("   q%d: tempo emulado %.1f s, do player %d s (dif %.1f); trocas=%d, subfluxos=%d\n", frame, real, total + el, total + el - real, changes, r16("underruns"))); f:flush()
+    f:write(string.format("   q%d: tempo emulado %.1f s, do player %.0f s (dif %.1f); trocas=%d, subfluxos=%d\n", frame, real, total + el, total + el - real, changes, r16("underruns"))); f:flush()
   end
   if frame >= FRAMES then
     local real = (frame - start_q) / FPS
     local mine = total + el
-    check(math.abs(mine - real) <= 1.5, string.format("tempo do player %d s x emulado %.1f s (dif %.1f s)", mine, real, mine - real))
+    check(math.abs(mine - real) <= 1.5, string.format("tempo do player %.0f s x emulado %.1f s (dif %.1f s)", mine, real, mine - real))
     check(worst <= 1, "maior erro do relogio nas trocas: " .. worst .. " s em " .. changes .. " trocas")
     check(r16("underruns") == 0 and r8("errs") == 0, "sem subfluxo nem erros: underruns=" .. r16("underruns") .. " errs=" .. r8("errs") .. " fill_min=" .. r16("fill_min"))
     f:write(fails == 0 and "PASSOU\n" or "FALHOU\n"); f:close(); emu.stop(fails == 0 and 0 or 1)

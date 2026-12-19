@@ -846,6 +846,44 @@ Código: `rom/cfg/exhirom8.cfg`, `rom/src/hdr_exhirom8.s` (cabeçalho, vetores e
 - **NÃO VALIDADO:** console real, flashcarts, ExHiROM em flashcarts, bsnes (se não testado).
 - Nada de "funciona" sem dizer onde foi testado.
 
+### 9.4 Resultado da etapa 9 (2026-12-19)
+
+Rodado neste ambiente: Mesen2 sem interface (`--testrunner`, NTSC; a versão exata do binário em `~/.local/share/snes-tools/mesen` **não foi registrada**), ca65/ld65 e asar locais.
+
+**VALIDADO** (todos com 0 subfluxos e 0 erros de handshake):
+
+| Caso (9.2) | Teste | Resultado |
+|---|---|---|
+| Unidade (BRR, DSP, alocador, checksum, ID3, auto-ajuste, LUFS) | `node --test tests/js/*.test.mjs` | 28 de 28 |
+| Cabeçalhos HiROM e ExHiROM | `verify_header.py` | ok |
+| Player, borda (faixas de 0,3 s, botões aleatórios), underrun, letreiros, interface, tela | `make test` | passou |
+| ROM 8 MB com faixa atravessando `$FF`→`$41`, seek antes e depois da fronteira | `make test-ex8` + `check_ring.py` | anel ok |
+| Faixa de 20 min a 8 kHz, silêncio, só grave (40 Hz), faixa de 5 s | `make test-stress` | passou |
+| Seek em 0 %, 50 % e 99 % | `stress_test.lua` | ok (ver nota) |
+| Pausa de 10 s e retomada na mesma posição | `stress_test.lua` | ok |
+| 20 "próxima" seguidos | `stress_test.lua` | ok |
+| 30 faixas (lista rola, volta ao topo/fim) | `many_test.lua` | ok |
+| ROM de 4 MB cheia (99,8 %), lê até o banco `$FF`, para ao fim | `fullrom_test.lua` | ok |
+| Nenhuma escrita no PPU fora da janela de V-blank/forced blank | `ppu_audit.lua` no stress | 0 de 4372 |
+| 10 min tocando, 59 trocas de faixa | `make test-long` | ok; relógio do player +0,7 s |
+| 30 min tocando em modo ALL (110000 quadros) | `make test-30min` | ok; folga mínima do anel 986; relógio do player +1,4 s |
+| Triagem do BRR (`dsp_model.py check`, `validar_brr.py`) | fixtures `musica30s` e `sweep` | 0 estouros da gaussiana |
+
+**Correções feitas nesta revisão** (eram falhas dos *testes*, não do player):
+1. `stress_test.lua` exigia 595–610 s depois de 60 apertos de "Right". O seek relativo alinha **para baixo no keyframe** (D6, ~0,5 s a 8 kHz), então cada +10 s rende ~9,6 s: medido 577 s. A tolerância passou a 565–605 s e o teste de 99 % usa 64 apertos, exigindo 1175–1199 s ainda na faixa 0 (a versão com mais apertos deixava a faixa terminar sozinha e trocar de faixa, o que mascarava o teste).
+2. `long_test.lua` quebrava no `string.format("%d")` com tempo fracionário depois da primeira troca de faixa (só aparecia em testes com mais de uma faixa, como o de 30 min). Passou a `%.0f`.
+
+**Achados que ficam registrados**:
+- **Deriva do relógio**: o tempo mostrado pelo player adianta ~0,08 % em relação ao tempo emulado (+0,7 s em 10 min, +1,4 s em 30 min). O teste de 30 min passa por pouco (tolerância 1,5 s); a ~35 min estouraria. Não afeta o áudio, só o contador.
+- **Seek relativo perde até um keyframe por passo**: o contador anda ~4 % menos que os 10 s anunciados em apertos repetidos.
+
+**NÃO VALIDADO**:
+- Nível "Áudio" da pirâmide (9.1): `dsp_trace_diff.py` compara escritas no DSP do simulador com as do emulador, mas o driver de streaming escreve no DSP segundo a posição de leitura, e não há simulador desse driver. Fica só a triagem do BRR e o SNR de 63–78 dB do modelo do DSP citado na 8.5.
+- Região: só NTSC (o cabeçalho declara NTSC; PAL fora do escopo). O relógio foi comparado com o tempo emulado, não com um console.
+- Console real, flashcarts (incluindo ExHiROM neles), bsnes, qualquer outro emulador.
+- Audição de seek/pausa (clique ao recomeçar de keyframe), de outras músicas além da `digitando`, e de faixas > 36 min (índice do espectro de 16 bits).
+- Versão do Mesen2 não registrada; Firefox/Safari para o site.
+
 ---
 
 ## Etapa 10 — Empacotamento e entrega

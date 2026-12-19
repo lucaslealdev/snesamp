@@ -1,6 +1,6 @@
 -- Etapa 9.2: casos obrigatorios numa ROM de 8 MB (build/st/big8.sfc): faixa de 20 min a 8 kHz (atravessa $FF -> $41),
 -- silencio de 10 s, so grave (40 Hz) e uma de 5 s. Modo ALL.
---  * seek em 0 %, 50 % e 99 % da faixa longa (60 e depois 59 apertos de Right, 10 s cada)
+--  * seek em 0 %, 50 % e 99 % da faixa longa (60 e depois 64 apertos de Right, 10 s cada; cada passo perde ate ~0,5 s no keyframe)
 --  * do fim da faixa longa passa sozinha ao silencio e ao grave (troca sem subfluxo)
 --  * pausa de 10 s no grave e retomada na mesma posicao
 --  * 20 "proxima" (R) seguidos e rapidos
@@ -36,10 +36,10 @@ wait(120)
 act(function() check(r8("cur_idx") == 0 and r8("state") == 1 and r16("elapsed") <= 2, "seek 0 %: faixa longa no inicio; " .. snap()) end)
 press("right", 60, 8)
 wait(30)
-act(function() local t = r16("elapsed"); check(t >= 595 and t <= 610, "seek 50 %: ~600 s de 1200 (" .. t .. ")"); check(env() > 1000, "tocando no meio") end)
-press("right", 59, 8)
+act(function() local t = r16("elapsed"); check(t >= 565 and t <= 605, "seek 50 %: ~600 s de 1200, cada +10 s alinha para baixo no keyframe (~0,5 s) (" .. t .. ")"); check(env() > 1000, "tocando no meio") end)
+press("right", 64, 8)
 wait(30)
-act(function() local t = r16("elapsed"); check(t >= 1185 and t <= 1199, "seek 99 %: ~1190 s (" .. t .. "); " .. snap()) end)
+act(function() local t = r16("elapsed"); check(t >= 1175 and t <= 1199 and r8("cur_idx") == 0, "seek 99 %: ~1190 s (" .. t .. "); " .. snap()) end)
 untilc(function() return r8("cur_idx") == 1 end, 60 * 40, "troca da faixa longa para o silencio")
 act(function() check(r8("state") == 1, "do fim da faixa longa para o silencio sem parar: " .. snap()) end)
 untilc(function() return r8("cur_idx") == 2 end, 60 * 15, "troca do silencio para o grave")

@@ -3,13 +3,23 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>SNESAMP - gerador de ROM de player de musica para SNES</title>
+<title>SNESAMP: transforme seu EP numa ROM de Super Nintendo com player estilo Winamp</title>
+<meta name="description" content="Solte seus MP3 e baixe uma ROM de SNES (.sfc) que toca a sua música com um player estilo Winamp clássico. Tudo roda no navegador; nada é enviado a servidor.">
+<meta name="theme-color" content="#14161d">
+<link rel="canonical" href="https://www.lucasleal.dev/snesamp/">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2314161d'/%3E%3Cpath d='M9 7l16 9-16 9z' fill='%234cd964'/%3E%3C/svg%3E">
+<meta property="og:type" content="website">
+<meta property="og:title" content="SNESAMP: seu EP num cartucho de Super Nintendo">
+<meta property="og:description" content="Gere uma ROM de SNES com as suas músicas e ouça num player estilo Winamp. 100% no navegador.">
+<meta property="og:url" content="https://www.lucasleal.dev/snesamp/">
+<meta property="og:image" content="https://www.lucasleal.dev/snesamp/img/snes-tocando.png">
+<meta name="twitter:card" content="summary_large_image">
 <style>
   :root { color-scheme: dark; --bg:#14161d; --card:#1e222c; --line:#3a4052; --fg:#e8eaf0; --mut:#8b93a7; --acc:#4cd964; --warn:#ffb020; --err:#ff6b6f; --blue:#2f6fed;
           --ease-in:cubic-bezier(0.16, 1, 0.3, 1); --ease-out:cubic-bezier(0.2, 0.8, 0.3, 1); }
   * { box-sizing:border-box; }
   body { margin:0; font:15px/1.5 system-ui,sans-serif; background:var(--bg); color:var(--fg); }
-  main { max-width:860px; margin:0 auto; padding:24px 16px 64px; }
+  main { max-width:900px; margin:0 auto; padding:24px 16px 64px; }
   h1 { margin:0 0 4px; font-size:26px; letter-spacing:.5px; } h1 span { color:var(--acc); }
   p { margin:0 0 12px; }
   .lead { color:var(--mut); max-width:65ch; }
@@ -73,6 +83,61 @@
   @keyframes toast-in { from { opacity:0; transform:translateY(8px); } to { opacity:1; transform:none; } }
   @keyframes toast-out { to { opacity:0; transform:translateY(4px); } }
 
+
+  /* ---- layout da pagina */
+  a { color:#7fb0ff; text-underline-offset:3px; } a:hover { color:#a9c8ff; }
+  .top { display:flex; justify-content:space-between; align-items:center; gap:12px; margin-bottom:28px; }
+  .brand { font-size:22px; font-weight:800; letter-spacing:.5px; } .brand span { color:var(--acc); }
+  .gh { display:inline-flex; gap:8px; align-items:center; min-height:44px; padding:0 14px; border:1px solid var(--line); border-radius:8px; color:var(--fg); text-decoration:none; font-weight:600;
+        transition:background-color .12s var(--ease-in), border-color .12s var(--ease-in); }
+  .gh:hover { background:#232838; border-color:#566080; color:var(--fg); } .gh svg { width:18px; height:18px; fill:currentColor; }
+  .hero { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,340px); gap:32px; align-items:center; margin-bottom:36px; }
+  .hero h1 { font-size:clamp(28px,5vw,40px); line-height:1.15; margin:0 0 12px; letter-spacing:0; }
+  .hero h1 em { font-style:normal; color:var(--acc); }
+  .hero figure { margin:0; } .hero img { display:block; width:100%; height:auto; border-radius:8px; border:1px solid var(--line); image-rendering:pixelated; box-shadow:0 12px 40px #0009; }
+  .hero figcaption { margin-top:8px; color:var(--mut); font-size:13px; }
+  .badge { display:inline-flex; gap:8px; align-items:center; padding:6px 12px; border-radius:999px; background:#1c2b22; border:1px solid #2c5a3a; color:#9ae6ab; font-size:14px; font-weight:600; }
+  .steps { list-style:none; display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px; padding:0; margin:0 0 36px; counter-reset:s; }
+  .steps li { counter-increment:s; background:var(--card); border-radius:10px; padding:12px 14px; color:var(--mut); font-size:14px; }
+  .steps li::before { content:counter(s); display:inline-grid; place-items:center; width:24px; height:24px; margin-right:8px; border-radius:50%; background:var(--acc); color:#08210f; font-weight:800; font-size:13px; }
+  .steps b { color:var(--fg); }
+  section { margin-bottom:28px; } section > h2 { font-size:18px; margin:0 0 10px; }
+  .drop strong { display:block; font-size:17px; margin-bottom:4px; } .drop small { color:var(--mut); }
+  #list:empty { display:none; }
+
+  /* tamanho da ROM: seletor segmentado; escolhido = borda + marca, nao so cor */
+  fieldset.seg { border:0; margin:0 0 12px; padding:0; display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; }
+  fieldset.seg legend { padding:0; margin-bottom:8px; color:var(--mut); }
+  .seg label { position:relative; display:block; background:var(--card); border:2px solid var(--line); border-radius:10px; padding:10px 12px 10px 38px; cursor:pointer; color:var(--mut);
+               transition:border-color .12s var(--ease-in), background-color .12s var(--ease-in); }
+  .seg label:hover { border-color:#566080; }
+  .seg label::before { content:""; position:absolute; left:12px; top:14px; width:16px; height:16px; border-radius:50%; border:2px solid var(--line); }
+  .seg input:checked + span { color:var(--fg); }
+  .seg label:has(input:checked) { border-color:var(--acc); background:#1b2a21; }
+  .seg label:has(input:checked)::before { background:var(--acc) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4 8.5l2.5 2.5L12 5.5' fill='none' stroke='%2308210f' stroke-width='2'/%3E%3C/svg%3E") center/16px; border-color:var(--acc); }
+  .seg label:has(input:focus-visible) { outline:2px solid color-mix(in srgb, var(--acc) 35%, transparent); outline-offset:1px; }
+  .seg b { display:block; color:var(--fg); } .seg small { font-size:13px; }
+  details.more { margin:8px 0 12px; } details.more summary { color:var(--mut); padding:8px 0; width:max-content; } details.more summary:hover { color:var(--fg); }
+  details.more .opts { padding:12px 14px; background:var(--card); border-radius:10px; margin-top:4px; }
+
+  /* medidor de capacidade da ROM */
+  #meter { padding:12px 14px; } #meter .bar { height:8px; background:#12141a; border-radius:4px; overflow:hidden; margin-bottom:8px; }
+  #meter .bar i { display:block; height:100%; width:0; background:var(--acc); transform-origin:left; transition:width .25s var(--ease-in), background-color .2s; }
+  #meter.warn .bar i { background:var(--warn); } #meter.err .bar i { background:var(--err); }
+  #meter p { margin:0; max-width:65ch; } #meter:not(.warn):not(.err) p { color:var(--mut); }
+  #meter .bar[hidden] { display:none; }
+
+  footer { display:grid; gap:6px; max-width:none; border-top:1px solid var(--line); padding-top:16px; } footer p { margin:0; max-width:65ch; }
+  footer a { color:#a9c8ff; }
+  noscript p { color:var(--err); font-weight:600; }
+
+  @media (max-width:720px) {
+    .hero { grid-template-columns:1fr; } .hero figure { order:-1; max-width:420px; }
+    .steps { grid-template-columns:1fr; } fieldset.seg { grid-template-columns:1fr; }
+    button, a.btn, select, #list input[type=text] { min-height:44px; } #list li button { min-width:44px; }
+    .actions > * { flex:1 1 100%; text-align:center; } #generate, a.btn { width:100%; }
+  }
+
   @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after { animation-duration:0.01ms !important; transition-duration:0.01ms !important; }
   }
@@ -81,45 +146,81 @@
 </head>
 <body>
 <main>
-  <h1>SNES<span>AMP</span></h1>
-  <p class="lead">Solte suas músicas e baixe uma ROM <code>.sfc</code> de SNES com um player estilo Winamp.</p>
-  <p class="privacy">Nenhum arquivo sai do seu computador: tudo é processado aqui, no navegador.</p>
+  <header class="top">
+    <span class="brand">SNES<span>AMP</span></span>
+    <a class="gh" href="https://github.com/lucaslealdev/snesamp" target="_blank" rel="noopener">
+      <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82a7.6 7.6 0 0 1 4 0c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg>
+      Código-fonte no GitHub</a>
+  </header>
 
-  <label class="drop" id="drop">
-    <input class="sr-only" id="files" type="file" accept="audio/*,.mp3,.ogg,.wav,.flac,.m4a,.aac,.opus" multiple>
-    <span class="idle-msg">Arraste arquivos de áudio aqui ou clique para escolher</span>
-    <span class="over-msg">Solte para adicionar</span>
-  </label>
-
-  <ul id="list" aria-live="polite"></ul>
-
-  <div class="opts">
-    <label>Tamanho da ROM
-      <select id="size"><option value="hirom4">4 MB (compatível com tudo)</option><option value="exhirom8">8 MB ExHiROM (emuladores; flashcarts variam)</option></select>
-    </label>
-    <label>Pré-ênfase
-      <select id="preemph"><option value="auto">automática (recomendada)</option><option value="off">desligada</option><option value="soft">suave</option><option value="strong">forte</option></select>
-    </label>
-    <label>Fonte
-      <select id="font"><option value="thin">fina (estilo Winamp)</option><option value="classic">grossa (8x8 clássica)</option></select>
-    </label>
-    <label><input id="normalize" type="checkbox" checked> igualar o volume das faixas</label>
-    <label><input id="spectrum" type="checkbox" checked> espectro (usa ROM)</label>
+  <div class="hero">
+    <div>
+      <h1>Seu EP num <em>cartucho de Super Nintendo</em>.</h1>
+      <p class="lead">Solte suas músicas, baixe uma ROM <code>.sfc</code> e ouça no emulador (ou num flashcart) com um player inspirado no Winamp clássico: espectro, playlist, busca e volume, tudo desenhado pelo chip de vídeo do SNES.</p>
+      <p><span class="badge">🔒 Nenhum arquivo sai do seu computador: tudo roda no navegador.</span></p>
+    </div>
+    <figure>
+      <img src="img/snes-tocando.png" width="768" height="672" alt="Tela do player SNESAMP tocando: tempo, espectro em barras, botões, volume e playlist com quatro faixas" fetchpriority="high">
+      <figcaption>O player na tela do SNES (captura do emulador).</figcaption>
+    </figure>
   </div>
 
-  <p id="sizehint" class="hint" hidden>8 MB usa o mapeamento ExHiROM: funciona em emuladores (Mesen2, bsnes); em flashcarts depende do modelo. A opção de 4 MB funciona em tudo.</p>
-  <div id="meter" role="status"></div>
-  <div class="actions">
-    <button id="generate" type="button" aria-disabled="true">Gerar ROM</button>
-    <a id="download" class="btn" role="button" href="#" aria-disabled="true">Baixar snesamp.sfc</a>
-    <span id="why" role="status"></span>
-  </div>
-  <p id="log" role="status"></p>
-  <pre id="selftest" class="sr-only"></pre>
+  <ol class="steps">
+    <li><b>Solte as faixas.</b> MP3, OGG, WAV, FLAC ou M4A.</li>
+    <li><b>Confira o espaço.</b> A taxa de amostragem é ajustada para caber na ROM.</li>
+    <li><b>Gere e baixe.</b> Abra o <code>.sfc</code> num emulador de SNES.</li>
+  </ol>
+  <noscript><p>Este gerador precisa de JavaScript ligado para funcionar.</p></noscript>
+
+  <section aria-labelledby="h-files">
+    <h2 id="h-files">1. Suas músicas</h2>
+    <label class="drop" id="drop">
+      <input class="sr-only" id="files" type="file" accept="audio/*,.mp3,.ogg,.wav,.flac,.m4a,.aac,.opus" multiple>
+      <span class="idle-msg"><strong>Arraste arquivos de áudio aqui ou clique para escolher</strong><small>Numa ROM de 4 MB cabem ~4 min a 32 kHz ou ~15 min a 8 kHz; a de 8 MB dobra isso. O gerador escolhe a melhor taxa sozinho.</small></span>
+      <span class="over-msg">Solte para adicionar</span>
+    </label>
+    <ul id="list" aria-live="polite"></ul>
+  </section>
+
+  <section aria-labelledby="h-opts">
+    <h2 id="h-opts">2. Tamanho da ROM</h2>
+    <fieldset class="seg">
+      <legend class="sr-only">Tamanho da ROM</legend>
+      <label><input class="sr-only" type="radio" name="size" value="hirom4" checked><span><b>4 MB</b><small>Compatível com tudo: emuladores e flashcarts.</small></span></label>
+      <label><input class="sr-only" type="radio" name="size" value="exhirom8"><span><b>8 MB (ExHiROM)</b><small>Dobra o espaço. Emuladores; flashcarts variam.</small></span></label>
+    </fieldset>
+    <p id="sizehint" class="hint" hidden>8 MB usa o mapeamento ExHiROM: funciona em emuladores (Mesen2, bsnes); em flashcarts depende do modelo. A opção de 4 MB funciona em tudo.</p>
+    <details class="more">
+      <summary>Ajustes de som e visual (os padrões já são bons)</summary>
+      <div class="opts">
+        <label>Pré-ênfase
+          <select id="preemph"><option value="auto">automática (recomendada)</option><option value="off">desligada</option><option value="soft">suave</option><option value="strong">forte</option></select>
+        </label>
+        <label>Fonte
+          <select id="font"><option value="thin">fina (estilo Winamp)</option><option value="classic">grossa (8x8 clássica)</option></select>
+        </label>
+        <label><input id="normalize" type="checkbox" checked> igualar o volume das faixas</label>
+        <label><input id="spectrum" type="checkbox" checked> espectro (usa espaço da ROM)</label>
+      </div>
+    </details>
+  </section>
+
+  <section aria-labelledby="h-gen">
+    <h2 id="h-gen">3. Gerar</h2>
+    <div id="meter" role="status"><div class="bar" hidden><i></i></div><p></p></div>
+    <div class="actions">
+      <button id="generate" type="button" aria-disabled="true">Gerar ROM</button>
+      <a id="download" class="btn" role="button" href="#" aria-disabled="true">Baixar snesamp.sfc</a>
+      <span id="why" role="status"></span>
+    </div>
+    <p id="log" role="status"></p>
+    <pre id="selftest" class="sr-only"></pre>
+  </section>
 
   <footer>
-    O gerador roda localmente; você é responsável pelos arquivos que envia. A ROM contém apenas o player e a música que você escolheu: não a publique se a música não for sua.
-    Testado em emulador (Mesen2); hardware real e flashcarts não foram validados.
+    <p>O gerador roda localmente; você é responsável pelos arquivos que envia. A ROM contém apenas o player e a música que você escolheu: não a publique se a música não for sua.</p>
+    <p>Testado em emulador (Mesen2); hardware real e flashcarts não foram validados.</p>
+    <p><a href="https://github.com/lucaslealdev/snesamp" target="_blank" rel="noopener">Código-fonte no GitHub</a> · <a href="https://www.lucasleal.dev/snesamp/">www.lucasleal.dev/snesamp</a></p>
   </footer>
 </main>
 <div class="toasts" id="toasts" aria-live="polite"></div>

@@ -30,7 +30,7 @@ try {
   await new Promise((r) => (ws.onopen = r));
   ws.onmessage = (e) => { const m = JSON.parse(e.data); if (m.id && pending.has(m.id)) { pending.get(m.id)(m.result); pending.delete(m.id); } };
   await send("Runtime.enable"); await send("Page.enable"); await send("DOM.enable");
-  await send("Emulation.setDeviceMetricsOverride", { width: 920, height: 760, deviceScaleFactor: 1, mobile: false });
+  await send("Emulation.setDeviceMetricsOverride", { width: Number(process.env.W || 1000), height: Number(process.env.H || 1500), deviceScaleFactor: 1, mobile: process.env.MOBILE === "1" });
   await send("Page.navigate", { url: "file://" + resolve("web/index.html") });
   await until("document.readyState === 'complete' && document.querySelector('#files')", "pagina");
   await shot("1-vazio");
