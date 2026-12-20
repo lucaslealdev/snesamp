@@ -1,4 +1,4 @@
-// Interface do gerador: arquivos -> lista -> orcamento -> ROM. Tudo local; nenhum dado sai do navegador.
+// Generator UI: files -> list -> budget -> ROM. All local; no data leaves the browser.
 import { mixToMono } from "./dsp.js";
 import { fit, budgetOf, PITCHES, rateOf, fmtRate, minutes, trackCost, WARN_BELOW_PITCH } from "./fit.js";
 import { parseId3, displayTitle } from "./id3.js";
@@ -21,13 +21,13 @@ async function decodeFile(file) {
   return { mono, rate: ab.sampleRate, sec: ab.duration, title: displayTitle(tags, file.name) };
 }
 
-// Todos os arquivos entram na lista na hora, como "na fila"; uma fila unica os decodifica um por vez, na ordem
-// (varias soltas seguidas so aumentam a fila). Item removido antes da vez e pulado.
+// All files enter the list right away, as "queued"; a single queue decodes them one at a time, in order
+// (several drops in a row just lengthen the queue). An item removed before its turn is skipped.
 const decodeQueue = [];
 let decoding = false;
 function addFiles(files) {
   for (const file of files) {
-    const it = { id: state.nextId++, name: file.name, title: file.name, status: "na fila", queued: true, pitch: 0, sec: 0 };
+    const it = { id: state.nextId++, name: file.name, title: file.name, status: "queued", queued: true, pitch: 0, sec: 0 };
     state.items.push(it);
     decodeQueue.push({ it, file });
   }
@@ -42,13 +42,13 @@ async function runDecodeQueue() {
       const { it, file } = decodeQueue.shift();
       if (!state.items.includes(it)) continue;
       it.queued = false;
-      it.status = "decodificando...";
+      it.status = "decoding...";
       render();
       try {
         const d = await decodeFile(file);
         Object.assign(it, { mono: d.mono, rate: d.rate, sec: d.sec, title: d.title, status: "" });
       } catch (e) {
-        it.status = `Não foi possível abrir "${file.name}". Use um arquivo MP3, OGG, WAV, FLAC ou M4A que o navegador consiga tocar, ou converta-o antes. Remova esta linha para continuar.`;
+        it.status = `Could not open "${file.name}". Use an MP3, OGG, WAV, FLAC or M4A file that your browser can play, or convert it first. Remove this line to continue.`;
         it.failed = true;
       }
       render();
@@ -72,7 +72,7 @@ function render() {
     state.builtSig = null;
     setDownload(null);
     $("#log").className = "";
-    $("#log").textContent = "A lista ou as opções mudaram: gere a ROM de novo para baixar a versão atualizada.";
+    $("#log").textContent = "The list or the options changed: generate the ROM again to download the updated version.";
   }
   const list = $("#list");
   list.textContent = "";
@@ -89,11 +89,11 @@ function render() {
     sel.onchange = () => { it.pitch = Number(sel.value); render(); };
     sel.disabled = !it.mono || state.busy;
     const title = document.createElement("input");
-    title.type = "text"; title.setAttribute("aria-label", "Título na ROM");
+    title.type = "text"; title.setAttribute("aria-label", "Title in the ROM");
     title.value = it.title; title.maxLength = 64; title.disabled = state.busy;
-    title.oninput = () => { it.title = title.value; prev.textContent = "na ROM: " + new TextDecoder("latin1").decode(titleBytes(it.title).subarray(0, 28)).replace(/\0/g, ""); };
+    title.oninput = () => { it.title = title.value; prev.textContent = "in ROM: " + new TextDecoder("latin1").decode(titleBytes(it.title).subarray(0, 28)).replace(/\0/g, ""); };
     const prev = document.createElement("small");
-    prev.textContent = "na ROM: " + new TextDecoder("latin1").decode(titleBytes(it.title).subarray(0, 28)).replace(/\0/g, "");
+    prev.textContent = "in ROM: " + new TextDecoder("latin1").decode(titleBytes(it.title).subarray(0, 28)).replace(/\0/g, "");
     const info = document.createElement("span");
     info.className = "dur";
     info.textContent = it.mono ? fmtTime(it.sec) : "";
@@ -102,10 +102,10 @@ function render() {
     if (it.queued) li.classList.add("queued");
     else if (!it.mono && !it.failed) li.classList.add("decoding");
     if (it.failed) st.classList.add("err");
-    if (pitchNow && pitchNow < WARN_BELOW_PITCH) st.textContent = (st.textContent + " taxa baixa: som abafado").trim();
+    if (pitchNow && pitchNow < WARN_BELOW_PITCH) st.textContent = (st.textContent + " low rate: muffled sound").trim();
     const up = btn("↑", () => move(idx, -1)), down = btn("↓", () => move(idx, 1)), del = btn("✕", () => removeItem(it, li));
-    up.setAttribute("aria-label", "Subir"); down.setAttribute("aria-label", "Descer"); del.setAttribute("aria-label", "Remover " + it.title);
-    up.title = "Subir"; down.title = "Descer"; del.title = "Remover";
+    up.setAttribute("aria-label", "Move up"); down.setAttribute("aria-label", "Move down"); del.setAttribute("aria-label", "Remove " + it.title);
+    up.title = "Move up"; down.title = "Move down"; del.title = "Remove";
     for (const b of [up, down, del]) b.disabled = state.busy;
     const num = document.createElement("b"); num.className = "row-num"; num.textContent = String(idx + 1).padStart(2, "0");
     li.append(num, title, info, sel, up, down, del, prev, st);
@@ -115,7 +115,7 @@ function render() {
     li.ondrop = (e) => { const from = Number(e.dataTransfer.getData("text/x-idx")); if (!Number.isNaN(from) && e.dataTransfer.types.includes("text/x-idx")) { e.preventDefault(); e.stopPropagation(); const [m] = state.items.splice(from, 1); state.items.splice(idx, 0, m); render(); } };
     list.append(li);
   });
-  // medidor e botoes: o botao fica aria-disabled (continua recebendo o clique) e o motivo aparece ao lado
+  // meter and buttons: the button stays aria-disabled (it still receives the click) and the reason appears beside it
   const meter = $("#meter"), gen = $("#generate");
   const setMeter = (cls, text, frac) => {
     meter.className = cls;
@@ -127,32 +127,32 @@ function render() {
   const why = whyNot(p);
   const pending = state.items.filter((i) => !i.mono && !i.failed).length;
   if (!p.ok.length && pending) {
-    setMeter("", `Lendo ${pending} arquivo(s)... o medidor aparece quando o primeiro terminar.`);
+    setMeter("", `Reading ${pending} file(s)... the meter appears when the first one finishes.`);
   } else if (!p.ok.length) {
-    setMeter("", "Nenhuma faixa ainda. Arraste MP3, OGG, WAV, FLAC ou M4A para a caixa acima; este medidor mostra quanto da ROM a sua música ocupa.");
+    setMeter("", "No tracks yet. Drag MP3, OGG, WAV, FLAC or M4A files into the box above; this meter shows how much of the ROM your music takes up.");
   } else if (!p.fit) {
-    setMeter("err", `Não cabe: ${minutes(p.ok.map((i) => ({ sec: i.sec }))).toFixed(1)} min nem a 8 kHz em ${fmtMB(p.budget)} (6 kHz só escolhendo a taxa na faixa, com perda de qualidade). Remova faixas${state.size === "hirom4" ? " ou escolha 8 MB" : ""}.`, 1);
+    setMeter("err", `Does not fit: ${minutes(p.ok.map((i) => ({ sec: i.sec }))).toFixed(1)} min even at 8 kHz in ${fmtMB(p.budget)} (6 kHz only by picking the rate per track, with quality loss). Remove tracks${state.size === "hirom4" ? " or choose 8 MB" : ""}.`, 1);
   } else {
     const pct = (p.fit.total / p.budget) * 100;
-    setMeter(p.fit.warn.length ? "warn" : "", `Música ${fmtMB(p.fit.total)} de ${fmtMB(p.budget)} livres na ROM de ${fmtMB(p.tpl.manifest.romSize)} (${pct.toFixed(0)}%) · ${minutes(p.ok.map((i) => ({ sec: i.sec }))).toFixed(1)} min · taxas: ${[...new Set(p.fit.pitches)].map(fmtRate).join(", ")}` +
-      (p.fit.warn.length ? ` · aviso: ${p.fit.warn.length} faixa(s) abaixo de 8 kHz (som abafado)` : ""), pct / 100);
+    setMeter(p.fit.warn.length ? "warn" : "", `Music ${fmtMB(p.fit.total)} of ${fmtMB(p.budget)} free in the ${fmtMB(p.tpl.manifest.romSize)} ROM (${pct.toFixed(0)}%) · ${minutes(p.ok.map((i) => ({ sec: i.sec }))).toFixed(1)} min · rates: ${[...new Set(p.fit.pitches)].map(fmtRate).join(", ")}` +
+      (p.fit.warn.length ? ` · warning: ${p.fit.warn.length} track(s) below 8 kHz (muffled sound)` : ""), pct / 100);
   }
   gen.setAttribute("aria-disabled", String(!!why));
   if (state.busy) gen.setAttribute("aria-busy", "true");
-  else { gen.removeAttribute("aria-busy"); gen.style.removeProperty("--p"); gen.textContent = "Gerar ROM"; }
+  else { gen.removeAttribute("aria-busy"); gen.style.removeProperty("--p"); gen.textContent = "Generate ROM"; }
   $("#why").textContent = state.busy ? "" : why;
 }
 
-/** Motivo pelo qual "Gerar ROM" não está disponível (string vazia = disponivel). */
+/** Reason why "Generate ROM" is unavailable (empty string = available). */
 function whyNot(p) {
-  if (state.busy) return "Gerando a ROM...";
+  if (state.busy) return "Generating the ROM...";
   if (state.items.some((i) => !i.mono && !i.failed)) {
     const n = state.items.filter((i) => !i.mono && !i.failed).length;
-    return `Aguarde: ${n} arquivo(s) ainda na fila ou decodificando.`;
+    return `Wait: ${n} file(s) still queued or decoding.`;
   }
-  if (state.items.some((i) => i.failed)) return "Remova (✕) os arquivos que não puderam ser abertos.";
-  if (!p.ok.length) return "Adicione ao menos um arquivo de áudio.";
-  if (!p.fit) return state.size === "hirom4" ? "As faixas não cabem: remova algumas ou escolha 8 MB." : "As faixas não cabem na ROM: remova algumas.";
+  if (state.items.some((i) => i.failed)) return "Remove (✕) the files that could not be opened.";
+  if (!p.ok.length) return "Add at least one audio file.";
+  if (!p.fit) return state.size === "hirom4" ? "The tracks don't fit: remove some or choose 8 MB." : "The tracks don't fit in the ROM: remove some.";
   return "";
 }
 function flashWhy() { const w = $("#why"); w.classList.remove("flash"); void w.offsetWidth; w.classList.add("flash"); setTimeout(() => w.classList.remove("flash"), 900); }
@@ -202,7 +202,7 @@ function updateButtonProgress() {
   const frac = ok.length ? ok.reduce((a, i) => a + (i.done ? 1 : (i.progress || 0) / 100), 0) / ok.length : 0;
   const gen = $("#generate");
   gen.style.setProperty("--p", frac.toFixed(3));
-  gen.textContent = `Gerando... ${Math.round(frac * 100)}%`;
+  gen.textContent = `Generating... ${Math.round(frac * 100)}%`;
 }
 
 async function generate() {
@@ -222,8 +222,8 @@ async function generate() {
     await Promise.all(workers.map(async (w) => {
       while (next < ok.length) {
         const i = next++, it = ok[i];
-        it.progress = 0; it.status = "codificando..."; render();
-        const copy = it.mono.slice();                       // o worker recebe uma copia (a original fica para outra geracao)
+        it.progress = 0; it.status = "encoding..."; render();
+        const copy = it.mono.slice();                       // the worker gets a copy (the original stays for another generation)
         results[i] = await runWorker({ worker: w, id: i, mono: copy, srcRate: it.rate, opts: { ...opts, pitch: p.fit.pitches[i] },
           onProgress: (pct) => { it.progress = pct; const pr = document.querySelectorAll("#list li")[state.items.indexOf(it)]?.querySelector("progress"); if (pr) pr.value = pct; updateButtonProgress(); } });
         it.progress = null; it.done = true; it.status = `${fmtRate(results[i].pitch)}, ${(results[i].brr.length / 1024).toFixed(0)} KB`; render(); updateButtonProgress();
@@ -234,9 +234,9 @@ async function generate() {
     const url = URL.createObjectURL(new Blob([rom], { type: "application/octet-stream" }));
     setDownload(url);
     state.builtSig = sigNow();
-    $("#log").textContent = `ROM pronta: ${fmtMB(rom.length)}, ${tracks.length} faixa(s). Teste em um emulador de SNES (Mesen2, bsnes).`;
+    $("#log").textContent = `ROM ready: ${fmtMB(rom.length)}, ${tracks.length} track(s). Test it in an SNES emulator (Mesen2, bsnes).`;
   } catch (e) {
-    $("#log").textContent = "Não foi possível gerar a ROM: " + (e && e.message || e) + ". Tente de novo; se repetir, remova a faixa mais longa ou reduza o número de faixas.";
+    $("#log").textContent = "Could not generate the ROM: " + (e && e.message || e) + ". Try again; if it keeps happening, remove the longest track or reduce the number of tracks.";
     $("#log").className = "err";
   } finally {
     workers.forEach((w) => w.terminate());
@@ -263,7 +263,7 @@ $("#generate").addEventListener("click", () => {
 $("#download").addEventListener("click", (e) => {
   if ($("#download").getAttribute("aria-disabled") === "true") {
     e.preventDefault();
-    $("#why").textContent = "Ainda não há ROM para baixar: adicione as faixas e clique em Gerar ROM.";
+    $("#why").textContent = "There is no ROM to download yet: add tracks and click Generate ROM.";
     flashWhy();
   }
 });
@@ -276,7 +276,7 @@ if (new URLSearchParams(location.search).has("selftest")) {
     try {
       for (const f of [440, 880]) {
         const mono = Float32Array.from({ length: 44100 * 3 }, (_, i) => 0.5 * Math.sin((2 * Math.PI * f * i) / 44100));
-        state.items.push({ id: state.nextId++, name: f + ".wav", title: "Tom " + f + " Hz", mono, rate: 44100, sec: 3, status: "", pitch: 0 });
+        state.items.push({ id: state.nextId++, name: f + ".wav", title: "Tone " + f + " Hz", mono, rate: 44100, sec: 3, status: "", pitch: 0 });
       }
       render();
       await generate();

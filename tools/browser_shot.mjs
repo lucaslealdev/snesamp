@@ -56,7 +56,7 @@ try {
   await sleep(300);
   await shot("5-pronto");
   // remover uma faixa: colapsa e mostra o aviso de desfazer
-  await ev("document.querySelector('#list li button[aria-label^=Remover]').click()");
+  await ev("document.querySelector('#list li button[aria-label^=Remove]').click()");
   await sleep(120);
   await shot("6-removida-desfazer");
   await sleep(500);

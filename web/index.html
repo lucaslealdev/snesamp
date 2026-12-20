@@ -1,16 +1,16 @@
 <!doctype html>
-<html lang="pt-BR">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>SNESAMP: transforme seu EP numa ROM de Super Nintendo com player estilo Winamp</title>
-<meta name="description" content="Solte seus MP3 e baixe uma ROM de SNES (.sfc) que toca a sua música com um player estilo Winamp clássico. Tudo roda no navegador; nada é enviado a servidor.">
+<title>SNESAMP: turn your EP into a Super Nintendo ROM with a Winamp-style player</title>
+<meta name="description" content="Drop your MP3s and download an SNES ROM (.sfc) that plays your music with a classic Winamp-style player. Everything runs in your browser; nothing is sent to a server.">
 <meta name="theme-color" content="#14161d">
 <link rel="canonical" href="https://www.lucasleal.dev/snesamp/">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2314161d'/%3E%3Cpath d='M9 7l16 9-16 9z' fill='%234cd964'/%3E%3C/svg%3E">
 <meta property="og:type" content="website">
-<meta property="og:title" content="SNESAMP: seu EP num cartucho de Super Nintendo">
-<meta property="og:description" content="Gere uma ROM de SNES com as suas músicas e ouça num player estilo Winamp. 100% no navegador.">
+<meta property="og:title" content="SNESAMP: your EP on a Super Nintendo cartridge">
+<meta property="og:description" content="Generate an SNES ROM with your music and listen to it in a Winamp-style player. 100% in the browser.">
 <meta property="og:url" content="https://www.lucasleal.dev/snesamp/">
 <meta property="og:image" content="https://www.lucasleal.dev/snesamp/img/snes-tocando.png">
 <meta name="twitter:card" content="summary_large_image">
@@ -150,67 +150,67 @@
     <span class="brand">SNES<span>AMP</span></span>
     <a class="gh" href="https://github.com/lucaslealdev/snesamp" target="_blank" rel="noopener">
       <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82a7.6 7.6 0 0 1 4 0c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg>
-      Código-fonte no GitHub</a>
+      Source code on GitHub</a>
   </header>
 
   <div class="hero">
     <div>
-      <h1>Seu EP num <em>cartucho de Super Nintendo</em>.</h1>
-      <p class="lead">Solte suas músicas, baixe uma ROM <code>.sfc</code> e ouça no emulador (ou num flashcart) com um player inspirado no Winamp clássico: espectro, playlist, busca e volume, tudo desenhado pelo chip de vídeo do SNES.</p>
-      <p><span class="badge">🔒 Nenhum arquivo sai do seu computador: tudo roda no navegador.</span></p>
+      <h1>Your EP on a <em>Super Nintendo cartridge</em>.</h1>
+      <p class="lead">Drop your tracks, download a <code>.sfc</code> ROM, and listen in an emulator (or on a flashcart) with a player inspired by the classic Winamp: spectrum, playlist, seek and volume, all drawn by the SNES video chip.</p>
+      <p><span class="badge">🔒 No file leaves your computer: everything runs in your browser.</span></p>
     </div>
     <figure>
-      <img src="img/snes-tocando.png" width="768" height="672" alt="Tela do player SNESAMP tocando: tempo, espectro em barras, botões, volume e playlist com quatro faixas" fetchpriority="high">
-      <figcaption>O player na tela do SNES (captura do emulador).</figcaption>
+      <img src="img/snes-tocando.png" width="768" height="672" alt="SNESAMP player screen while playing: time, bar spectrum, buttons, volume and a playlist with four tracks" fetchpriority="high">
+      <figcaption>The player on the SNES screen (emulator capture).</figcaption>
     </figure>
   </div>
 
   <ol class="steps">
-    <li><b>Solte as faixas.</b> MP3, OGG, WAV, FLAC ou M4A.</li>
-    <li><b>Confira o espaço.</b> A taxa de amostragem é ajustada para caber na ROM.</li>
-    <li><b>Gere e baixe.</b> Abra o <code>.sfc</code> num emulador de SNES.</li>
+    <li><b>Drop the tracks.</b> MP3, OGG, WAV, FLAC or M4A.</li>
+    <li><b>Check the space.</b> The sample rate is adjusted to fit the ROM.</li>
+    <li><b>Generate and download.</b> Open the <code>.sfc</code> in an SNES emulator.</li>
   </ol>
-  <noscript><p>Este gerador precisa de JavaScript ligado para funcionar.</p></noscript>
+  <noscript><p>This generator needs JavaScript turned on to work.</p></noscript>
 
   <section aria-labelledby="h-files">
-    <h2 id="h-files">1. Suas músicas</h2>
+    <h2 id="h-files">1. Your music</h2>
     <label class="drop" id="drop">
       <input class="sr-only" id="files" type="file" accept="audio/*,.mp3,.ogg,.wav,.flac,.m4a,.aac,.opus" multiple>
-      <span class="idle-msg"><strong>Arraste arquivos de áudio aqui ou clique para escolher</strong><small>Numa ROM de 4 MB cabem ~4 min a 32 kHz ou ~15 min a 8 kHz; a de 8 MB dobra isso. O gerador escolhe a melhor taxa sozinho.</small></span>
-      <span class="over-msg">Solte para adicionar</span>
+      <span class="idle-msg"><strong>Drag audio files here or click to choose</strong><small>A 4 MB ROM fits ~4 min at 32 kHz or ~15 min at 8 kHz; the 8 MB one doubles that. The generator picks the best rate on its own.</small></span>
+      <span class="over-msg">Drop to add</span>
     </label>
     <ul id="list" aria-live="polite"></ul>
   </section>
 
   <section aria-labelledby="h-opts">
-    <h2 id="h-opts">2. Tamanho da ROM</h2>
+    <h2 id="h-opts">2. ROM size</h2>
     <fieldset class="seg">
-      <legend class="sr-only">Tamanho da ROM</legend>
-      <label><input class="sr-only" type="radio" name="size" value="hirom4" checked><span><b>4 MB</b><small>Compatível com tudo: emuladores e flashcarts.</small></span></label>
-      <label><input class="sr-only" type="radio" name="size" value="exhirom8"><span><b>8 MB (ExHiROM)</b><small>Dobra o espaço. Emuladores; flashcarts variam.</small></span></label>
+      <legend class="sr-only">ROM size</legend>
+      <label><input class="sr-only" type="radio" name="size" value="hirom4" checked><span><b>4 MB</b><small>Compatible with everything: emulators and flashcarts.</small></span></label>
+      <label><input class="sr-only" type="radio" name="size" value="exhirom8"><span><b>8 MB (ExHiROM)</b><small>Doubles the space. Emulators; flashcarts vary.</small></span></label>
     </fieldset>
-    <p id="sizehint" class="hint" hidden>8 MB usa o mapeamento ExHiROM: funciona em emuladores (Mesen2, bsnes); em flashcarts depende do modelo. A opção de 4 MB funciona em tudo.</p>
+    <p id="sizehint" class="hint" hidden>8 MB uses the ExHiROM mapping: it works in emulators (Mesen2, bsnes); on flashcarts it depends on the model. The 4 MB option works everywhere.</p>
     <details class="more">
-      <summary>Ajustes de som e visual (os padrões já são bons)</summary>
+      <summary>Sound and visual settings (the defaults are already good)</summary>
       <div class="opts">
-        <label>Pré-ênfase
-          <select id="preemph"><option value="auto">automática (recomendada)</option><option value="off">desligada</option><option value="soft">suave</option><option value="strong">forte</option></select>
+        <label>Pre-emphasis
+          <select id="preemph"><option value="auto">automatic (recommended)</option><option value="off">off</option><option value="soft">soft</option><option value="strong">strong</option></select>
         </label>
-        <label>Fonte
-          <select id="font"><option value="thin">fina (estilo Winamp)</option><option value="classic">grossa (8x8 clássica)</option></select>
+        <label>Font
+          <select id="font"><option value="thin">thin (Winamp style)</option><option value="classic">bold (classic 8x8)</option></select>
         </label>
-        <label><input id="normalize" type="checkbox" checked> igualar o volume das faixas</label>
-        <label><input id="spectrum" type="checkbox" checked> espectro (usa espaço da ROM)</label>
+        <label><input id="normalize" type="checkbox" checked> match the volume of the tracks</label>
+        <label><input id="spectrum" type="checkbox" checked> spectrum (uses ROM space)</label>
       </div>
     </details>
   </section>
 
   <section aria-labelledby="h-gen">
-    <h2 id="h-gen">3. Gerar</h2>
+    <h2 id="h-gen">3. Generate</h2>
     <div id="meter" role="status"><div class="bar" hidden><i></i></div><p></p></div>
     <div class="actions">
-      <button id="generate" type="button" aria-disabled="true">Gerar ROM</button>
-      <a id="download" class="btn" role="button" href="#" aria-disabled="true">Baixar snesamp.sfc</a>
+      <button id="generate" type="button" aria-disabled="true">Generate ROM</button>
+      <a id="download" class="btn" role="button" href="#" aria-disabled="true">Download snesamp.sfc</a>
       <span id="why" role="status"></span>
     </div>
     <p id="log" role="status"></p>
@@ -218,9 +218,9 @@
   </section>
 
   <footer>
-    <p>O gerador roda localmente; você é responsável pelos arquivos que envia. A ROM contém apenas o player e a música que você escolheu: não a publique se a música não for sua.</p>
-    <p>Testado em emulador (Mesen2); hardware real e flashcarts não foram validados.</p>
-    <p><a href="https://github.com/lucaslealdev/snesamp" target="_blank" rel="noopener">Código-fonte no GitHub</a> · <a href="https://www.lucasleal.dev/snesamp/">www.lucasleal.dev/snesamp</a></p>
+    <p>The generator runs locally; you are responsible for the files you upload. The ROM contains only the player and the music you chose: don't publish it if the music isn't yours.</p>
+    <p>Tested in an emulator (Mesen2); real hardware and flashcarts have not been validated.</p>
+    <p><a href="https://github.com/lucaslealdev/snesamp" target="_blank" rel="noopener">Source code on GitHub</a> · <a href="https://www.lucasleal.dev/snesamp/">www.lucasleal.dev/snesamp</a></p>
   </footer>
 </main>
 <div class="toasts" id="toasts" aria-live="polite"></div>
