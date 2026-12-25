@@ -12,7 +12,9 @@
 .import mul16
 .importzp state, cur_idx, cursor, vol, mode, elapsed, ntracks, pos_blk, mulA, mulB, mulR, btn_i, btn_t, sp_i
 .import spec_bars
-.export ui_init, ui_update, textbuf, gfxbuf, oambuf, bar_h
+.export ui_init, ui_update, ui_diag, textbuf, gfxbuf, oambuf, bar_h
+.import diag, dg_w, dg_g, errs, underruns
+.importzp rpos, rflags, wext
 .exportzp ui_dirty
 
 TEXT_CELLS = 32 * 28
@@ -1095,6 +1097,80 @@ ui_init:
     lda #(D_TEXT | D_GFX | D_OAM)
     sta ui_dirty
     rts
+
+; Linha de diagnostico (L+R), linha 16: "Eee Uuu Rfrrr Wwwww=xxxx Ggggg" em hexadecimal
+;   E = erros de porta do 65816 (timeout do eco, checksum da posicao)   U = subfluxos
+;   R = flags do driver (2 = tocando, 1 = subfluxo) e posicao de leitura (12 bits)
+;   W = blocos recebidos pelo driver = blocos enviados pelo 65816 (iguais, ou 1 de diferenca no meio do envio; EEEE = driver nao respondeu)
+;   G = leituras da porta 0 que o driver rejeitou na leitura dupla (so acontece em console real)
+.macro DCH c
+    lda #c
+    jsr put_char
+.endmacro
+.macro DHX addr
+    lda addr
+    jsr put_hex2
+.endmacro
+ui_diag:
+    lda diag
+    bne @on
+    rts
+@on:
+    bpl @draw
+    stz diag
+    CLEARROWS 16, 1
+    bra @dirty
+@draw:
+    lda u_attr
+    pha
+    lda #ATTR_WHITE
+    sta u_attr
+    TXTPOS 16, 1
+    DCH 'E'
+    DHX errs
+    DCH ' '
+    DCH 'U'
+    DHX underruns
+    DCH ' '
+    DCH 'R'
+    lda rflags
+    jsr put_hex1
+    lda rpos+1
+    jsr put_hex1
+    DHX rpos
+    DCH ' '
+    DCH 'W'
+    DHX dg_w+1
+    DHX dg_w
+    DCH '='
+    DHX wext+1
+    DHX wext
+    DCH ' '
+    DCH 'G'
+    DHX dg_g+1
+    DHX dg_g
+    pla
+    sta u_attr
+@dirty:
+    lda #D_TEXT
+    tsb ui_dirty
+    rts
+
+put_hex2:
+    pha
+    lsr
+    lsr
+    lsr
+    lsr
+    jsr put_hex1
+    pla
+put_hex1:
+    and #$0F
+    cmp #10
+    bcc @d
+    adc #6                      ; C = 1: +7 ('A' - '9' - 1)
+@d: adc #'0'
+    jmp put_char
 
 ; marcador da busca nos sprites 0 e 1 (tiles 1 e 2, prioridade 3)
 put_knob:

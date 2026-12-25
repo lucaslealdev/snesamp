@@ -69,7 +69,8 @@ The full log of decisions, measurements and what was **not** validated is in [`P
 ## What has (and hasn't) been tested
 
 - **Tested:** Mesen2 headless, NTSC. The suite includes a 20-minute track, 30 tracks, a full ROM, an 8 MB ROM crossing the bank boundary, 30 minutes of playback without *underrun*, and measured clock drift (+0.08 %).
-- **Not tested:** real console, flashcarts (especially 8 MB ExHiROM, which varies by model), bsnes, PAL, Firefox and Safari on the page. If you test on any of these, please open an *issue* with the result.
+- **Real hardware:** a 4 MB ROM on a reproduction cartridge plays correctly (one user report, after fixing a sound port read bug that only showed up outside the emulator).
+- **Not tested:** flashcarts (especially 8 MB ExHiROM, which varies by model), bsnes, PAL, Firefox and Safari on the page. If you test on any of these, please open an *issue* with the result.
 
 ## Build and test
 

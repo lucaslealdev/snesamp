@@ -6,11 +6,16 @@
 ;   o byte0 muda a cada pacote (contador de 7 bits); o SPC700 ecoa o byte em $F4 quando terminou.
 ; Comandos: 1 RESTART(pitch)  2 PLAY  3 STOP  4 PITCH(pitch)  5 VOL(0..127)  6 MARK(pitch): empilha (wtotal, pitch):
 ;   quando o DSP chega a esse bloco o driver troca o pitch (pitch 0 = para: fim da playlist). Fila de 8, esvaziada pelo RESTART.
+;   7 QUERY(n): diagnostico. Responde na hora em $F5/$F6 a palavra da pagina zero em wtotal+n (0 = wtotal, $18 = glitch)
+;   e $F7 = $F5 ^ $F6 ^ $A5 (o proximo tique sobrescreve com o relatorio normal, cujo checksum usa $5A).
 ; SPC700 -> 65816:
 ;   $F4 = eco, $F5 = rtotal lo, $F6 = (rtotal hi & $0F) | flags<<4, $F7 = $F5 ^ $F6 ^ $5A
 ;   flags: bit4 = underrun (parou sozinho), bit5 = tocando
 ;   rtotal = blocos consumidos pelo DSP desde o PLAY (estimado pelo timer 0, exato: pitch/512 blocos por tique)
 ;   Pronto para receber: $F7 = $C3 (uma vez, antes do 1o tique)
+; Console real: o 65816 escreve as portas 1-3 ANTES da porta 0, e o driver so aceita um valor novo da porta 0 depois de
+;   duas leituras seguidas iguais (uma leitura simultanea a escrita pode vir errada; no emulador isso nao acontece).
+;   Sem isso um valor errado vira um pacote a mais: o anel desalinha de 3 bytes e o DSP toca lixo. Teste: tests/portglitch_test.lua
 
 arch spc700
 norom
@@ -44,6 +49,7 @@ base $0300
 !mk        = $1B            ; marcador sendo testado (wtotal 16 bits)
 !mkp       = $1D            ; (pitch 16 bits)
 !ending    = $1F            ; 1 = o marcador de fim ja foi enfileirado: o fim dos dados nao e subfluxo
+!glitch    = $20            ; leituras da porta 0 rejeitadas pela leitura dupla (16 bits; so diagnostico)
 !QUEUE     = $0220          ; 8 entradas de 4 bytes: wtotal lo/hi, pitch lo/hi (dentro da pagina do DIR, depois da entrada 0)
 !dspaddr   = $F2
 !dspdata   = $F3
@@ -58,7 +64,7 @@ start:
     mov sp, x
     ; zera a pagina zero do driver
     mov a, #$00
-    mov x, #$20
+    mov x, #$21
 .clr:
     mov $00+x, a
     dec x
@@ -117,7 +123,10 @@ start:
     movw !wp, ya
     mov $FA, #32                ; timer 0: 8 kHz / 32 = 250 Hz
     mov $F1, #$01
+.l0:
     mov a, $F4
+    cmp a, $F4                  ; leitura dupla (ver main)
+    bne .l0
     mov !last, a
     mov a, $FD                  ; zera o contador
     mov $F7, #$C3               ; pronto
@@ -130,6 +139,8 @@ main:
     mov a, $F4
     cmp a, !last
     beq main
+    cmp a, $F4                  ; console real: a leitura feita no instante em que o 65816 escreve a porta pode vir errada
+    bne .glitch                 ; (bits do valor antigo e do novo misturados). So vale se duas leituras seguidas batem.
     mov !last, a
     or a, #0                    ; N = bit 7 (o cmp mexeu nos flags)
     bmi cmd
@@ -163,12 +174,17 @@ main:
 .nw:
     incw !wtotal
     jmp main
+.glitch:
+    incw !glitch
+    jmp main
 
 ; recebe um pacote de dados (Y = indice no bloco, avanca 3)
 rxpkt:
     mov a, $F4
     cmp a, !last
     beq rxpkt
+    cmp a, $F4                  ; leitura dupla (ver main)
+    bne .glitch
     mov !last, a
     mov a, $F5
     mov (!wp)+y, a
@@ -181,6 +197,9 @@ rxpkt:
     mov (!wp)+y, a
     inc y
     ret
+.glitch:
+    incw !glitch
+    bra rxpkt
 
 ack:
     mov $F4, !last
@@ -215,6 +234,20 @@ cmd:
     bne +
     jmp c_mark
 +:
+    cmp a, #7
+    bne +
+    jmp c_query
++:
+    jmp ack
+c_query:                        ; X = deslocamento a partir de wtotal (enderecamento dp+x: da a volta na pagina zero)
+    mov a, !wtotal+x
+    mov !tmp, a
+    mov $F5, a
+    mov a, !wtotal+1+x
+    mov $F6, a
+    eor a, !tmp
+    eor a, #$A5
+    mov $F7, a
     jmp ack
 c_restart:
     mov !pitch, x

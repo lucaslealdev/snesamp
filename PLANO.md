@@ -216,6 +216,8 @@ Código: `rom/spc/driver.s` (driver), `rom/src/main.s` (65816), `tools/` (fixtur
 
 **OUVIDO**: o usuário tocou `digitando.mp3` (3:15, mono, 32 kHz, 3,5 MB) na ROM gerada e confirmou que o áudio saiu bem (emulador; qual não foi informado). Teste de 12000 quadros: 0 subfluxos, folga mínima 928.
 
+**Corrigido depois (9.5)**: a porta 0 passou a ser lida duas vezes pelo driver; com uma leitura só, o primeiro teste em console real falhou.
+
 **NÃO VALIDADO**: comparação amostra a amostra do DSP com `dsp_model.py render` (no lugar dela foram feitas a integridade do anel e a posição do DSP, que cobrem o transporte, não o timbre); `dsp_trace.lua` não foi usado para checar KON/pitch além de `envVolume`; hardware real, bsnes, flashcarts; PAL; 30 min; recuperação de underrun sob teste; emenda do fim da faixa para o início.
 
 ## Etapa 2 — Esqueleto da ROM (HiROM 4 MB)
@@ -883,6 +885,47 @@ Rodado neste ambiente: Mesen2 sem interface (`--testrunner`, NTSC; a versão exa
 - Console real, flashcarts (incluindo ExHiROM neles), bsnes, qualquer outro emulador.
 - Audição de seek/pausa (clique ao recomeçar de keyframe), de outras músicas além da `digitando`, e de faixas > 36 min (índice do espectro de 16 bits).
 - Versão do Mesen2 não registrada; Firefox/Safari para o site.
+
+### 9.5 Primeiro teste em console real: leitura errada da porta 0 (2026-12-25)
+
+**Relato do usuário** (ROM de 4 MB gerada pelo site, cartucho repro que ele usa com outros jogos, gravado sem erros): no SNES 1-chip a interface funciona e os botões respondem, mas não sai som e o relógio fica em 00:00; num SupaBoy (clone portátil) toca, mas o som sai como ruído estourado. No Mesen2 a mesma ROM toca bem.
+
+**Causa** [GERAL + reproduzida por injeção no emulador; a correção funcionou em console, ver abaixo]: o driver lia a porta 0 (`$F4`) uma única vez. Num console, a leitura feita no instante em que o 65816 escreve a porta pode devolver bits do valor antigo misturados com os do novo (o emulador nunca faz isso). O valor errado era aceito como um pacote novo, e como o protocolo não tem ressincronismo (3 pacotes = 1 bloco, comando só entre blocos), **uma única leitura errada estraga tudo até o próximo RESTART**:
+- se cai durante a pré-carga (os 750 apertos antes do PLAY): o driver fica um pacote adiantado, engole o PLAY como se fosse dado e fica preso em `rxpkt` esperando o resto do bloco. Não toca, não processa tiques, a posição devolvida fica em 0: interface viva, mudo, relógio em 00:00, sem subfluxo nem erro de porta. É o sintoma do 1-chip.
+- se cai depois do PLAY: o anel fica desalinhado de 3 bytes (cabeçalhos de BRR lidos de bytes de dados) e o DSP toca lixo, com tudo o mais parecendo normal. É o sintoma do SupaBoy.
+
+O mesmo defeito já tinha aparecido num console real em outro projeto do usuário (lição "leitura de porta no instante da escrita" da skill `snes-criacao`); a referência da `snes-otimizacao` que diz que a leitura é atômica está errada para console.
+
+**Correção** (`rom/spc/driver.s`): o driver só aceita um valor novo da porta 0 quando duas leituras seguidas batem (em `main`, em `rxpkt` e na leitura inicial). O 65816 já escrevia as portas 1–3 antes da porta 0, então os dados estão estáveis quando o contador muda. O lado do 65816 não mudou: a espera do eco só compara com o valor esperado (um valor misturado apenas adia a detecção) e a posição tem checksum com releitura.
+
+**Diagnóstico na própria ROM** (para o próximo teste em console, sem regravar duas vezes): **L+R juntos** liga/desliga uma linha em hexadecimal na linha 16 da tela, `Eee Uuu Rfrrr Wwwww=xxxx Ggggg`:
+- `E` erros de porta do 65816 (timeout do eco, checksum da posição); `U` subfluxos;
+- `R` flags do driver (2 = tocando, 1 = subfluxo) + posição de leitura de 12 bits (tem de andar enquanto toca);
+- `W` blocos recebidos pelo driver `=` blocos enviados pelo 65816 (iguais, ou 1 de diferença; `EEEE` = o driver não respondeu);
+- `G` leituras da porta 0 rejeitadas pela leitura dupla. **`G` > 0 num console confirma a causa**; no emulador é sempre 0.
+Para isso o driver ganhou o comando 7 (QUERY: devolve uma palavra da página zero, checksum com `$A5`) e o contador `glitch` (`$20`). O formato da ROM, o manifesto (fora `fontOffset`, que andou com o tamanho do driver) e as decisões D1–D10 não mudaram.
+
+**VALIDADO** (Mesen2 sem interface; a falha é **injetada** por `tests/portglitch_test.lua`, que devolve `antigo | novo` na 1ª leitura feita até 3 ciclos do SPC700 depois de uma escrita, nos dois sentidos):
+
+| Caso | Driver antigo | Driver corrigido |
+|---|---|---|
+| `build/play.sfc`, 15 s, leituras erradas do SPC700 | 62 leituras erradas: driver com blocos a mais, anel todo diferente da ROM, `state` = tocando, 0 subfluxos, 0 erros | 34 injetadas (e 22396 no sentido do 65816): anel igual à ROM, 0 subfluxos, 0 erros, `G` = `$1F` |
+| ROM do usuário, **uma** leitura errada na pré-carga (`GLITCH_AT=100` ou `300`) | driver parado, envelope 0, relógio em 0 s até o fim do teste, botões/estado normais | passou, `G` = 1 |
+| ROM do usuário, **uma** leitura errada depois do PLAY (`GLITCH_MAX=1`) | anel todo diferente da ROM pelo resto do teste, relógio andando | (coberto pelo caso geral: 171 injetadas, passou) |
+| Só o 65816 lendo errado (`GLITCH_DIR=2`, 14186 leituras) | passou | passou |
+| Estado de power-on aleatório (WRAM, ARAM, registradores do DSP, por Lua) | — | transporte íntegro, vozes 1–7 com envelope 0 (teste avulso, não entrou no `make test`) |
+
+- `make test` completo passou (28 de 28 unitários, cabeçalhos, tela, player, underrun, `portglitch_test`, borda, letreiros, interface 4 e 8 MB, ExHiROM com `check_ring.py`).
+- Custo da leitura dupla (`make test-perf`, faixa inteira da `digitando`): a 32 kHz a média foi de 0,637 para 0,664 do quadro e o pior quadro de 0,813 para 0,851; 22 kHz de 0,476 para 0,496. Nenhum quadro atrasado, 0 subfluxos, folga mínima 842 (era 834).
+- O teste entrou no `make test`. `GLITCH_DIR`, `GLITCH_N`, `GLITCH_MAX`, `GLITCH_AT` e `JANELA` servem para investigar (com `GLITCH_MAX`/`GLITCH_AT` e o driver antigo reproduzem-se os dois sintomas).
+
+**CONFIRMADO PELO USUÁRIO** (2026-12-25): com a ROM corrigida (mesmas faixas), "agora deu certo" no hardware. Ele não detalhou o resultado por console nem o valor de `G`.
+
+**NÃO VALIDADO / inferido**:
+- Que a leitura errada é exatamente o que acontecia nos consoles: o valor de `G` neles não foi informado. A injeção mostra que **uma** leitura errada basta para cada sintoma e que o driver novo a tolera; a forma real do erro (OR dos bits, duração) é um modelo.
+- Por que um console emudece e o outro toca lixo: a explicação (momento em que cai a primeira leitura errada) é inferência.
+- Hipóteses descartadas só por análise/emulador, não em console: estado inicial de DSP/ARAM (o driver escreve todos os registradores que usa; passou com estado aleatório), deriva do estimador (timer e DSP usam o mesmo cristal), decodificação do BRR (o Mesen2 segue o DSP real; a ROM toca bem nele), FastROM (o código e a tela rodam do mesmo chip na mesma velocidade e funcionam), cabeçalho/tamanho (ROM de 4 MB, `verify_header.py` ok, template idêntico ao do repositório).
+- A linha de diagnóstico e o comando QUERY só foram vistos no emulador.
 
 ---
 

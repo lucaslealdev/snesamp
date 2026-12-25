@@ -35,4 +35,4 @@ Restrições de endereçamento que causam bugs sutis: nenhum bloco BRR atravessa
 
 ## Testes
 
-Duas camadas: unitários Node (`tests/js/`, incluindo `rom.test.mjs` e o modelo do DSP em `web/js/dsp.js`) e roteiros Lua para o Mesen2 (`tests/*_test.lua`) que verificam tela, player, underrun, borda, letreiros, UI, ExHiROM, estresse. Python de apoio em `tools/` (`verify_header.py`, `check_ring.py`, `shuffle_ref.py`, `rom_info.py`). A validação é só em emulador (Mesen2); hardware real não foi testado.
+Duas camadas: unitários Node (`tests/js/`, incluindo `rom.test.mjs` e o modelo do DSP em `web/js/dsp.js`) e roteiros Lua para o Mesen2 (`tests/*_test.lua`) que verificam tela, player, underrun, borda, letreiros, UI, ExHiROM, estresse. Python de apoio em `tools/` (`verify_header.py`, `check_ring.py`, `shuffle_ref.py`, `rom_info.py`). A validação automática é só em emulador (Mesen2); em hardware real há apenas um relato do usuário (ROM de 4 MB em cartucho repro, ver `PLANO.md` §9.5).

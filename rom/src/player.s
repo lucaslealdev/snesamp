@@ -9,6 +9,9 @@
 .exportzp state, cur_idx, cursor, vol, mode, elapsed, ntracks, pos_blk, mulA, mulB, mulR, btn_i, btn_t, sp_i
 .export spec_bars, mul16
 .export mark, frames, underruns, errs, loops, fill_min, total_sent, order, pos_blk_dbg
+.export diag, dg_w, dg_g
+.exportzp rpos, rflags, wext
+.import ui_diag
 
 DRV_ADDR      = $0300
 TARGET        = 1000            ; folga alvo no anel (blocos); anel = 1600
@@ -121,6 +124,9 @@ loops:     .res 2
 fill_min:  .res 2
 total_sent: .res 2
 pos_blk_dbg: .res 1
+diag:      .res 1               ; linha de diagnostico (L+R): 0 desligada, 1 ligada, $80 apagar
+dg_w:      .res 2               ; wtotal do driver (blocos recebidos); $EEEE = sem resposta
+dg_g:      .res 2               ; leituras da porta 0 rejeitadas pelo driver
 spec_bars: .res 8               ; 16 barras de 4 bits do quadro atual (formato da ROM: 8 bytes)
 order:     .res 100             ; ordem de reproducao (indices de faixa)
 bq:        .res 64              ; fila de fronteiras de faixa: 8 entradas de 8 bytes (w:3, idx, opos, pitch:2, -)
@@ -244,6 +250,29 @@ send_cmd:
     ora #$80
     sta APU0
     bra wait_echo
+
+; Diagnostico: X = seletor do comando QUERY -> t0 = palavra devolvida pelo driver ($EEEE se a resposta nao veio).
+; A resposta fica nas portas ate o proximo tique do driver (4 ms): le logo depois do eco e repete se o checksum falhar.
+spc_query:
+    stx t1
+    ldy #3
+@t: ldx t1
+    lda #7
+    jsr send_cmd
+    lda APU1
+    sta t0
+    lda APU2
+    sta t0+1
+    eor t0
+    eor #$A5
+    cmp APU3
+    beq @ok
+    dey
+    bne @t
+    ldx #$EEEE
+    stx t0
+@ok:
+    rts
 
 apply_vol:                      ; MVOL = vol * 8 + vol / 2 (0..127)
     lda vol
@@ -1425,6 +1454,24 @@ player_frame:
     dec btn_t
 @nb:
     jsr read_joy
+    rep #$20                    ; L+R juntos: liga/desliga a linha de diagnostico (o aperto que completa o par nao vale como L/R)
+    lda joy
+    and #(JOY_L | JOY_R)
+    cmp #(JOY_L | JOY_R)
+    bne @nd
+    lda joy_new
+    and #(JOY_L | JOY_R)
+    beq @nd
+    stz joy_new
+    sep #$20
+    lda diag
+    beq @liga
+    lda #$7F                    ; ligada -> $80 (ui_diag apaga a linha e zera)
+@liga:
+    inc
+    sta diag
+@nd:
+    sep #$20
     jsr handle_input
     lda state
     cmp #ST_PLAY
@@ -1433,6 +1480,23 @@ player_frame:
     jsr update_spectrum
 @ui:
     jsr ui_update
+    lda diag
+    beq @fim
+    bmi @dd
+    lda frames
+    and #$0F
+    bne @fim                    ; 4 vezes por segundo
+    ldx #0
+    jsr spc_query
+    ldx t0
+    stx dg_w
+    ldx #$18
+    jsr spc_query
+    ldx t0
+    stx dg_g
+@dd:
+    jsr ui_diag
+@fim:
     rts
 
 ; ================================================================ espectro (etapa 5.5)
