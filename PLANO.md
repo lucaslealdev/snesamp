@@ -919,10 +919,10 @@ Para isso o driver ganhou o comando 7 (QUERY: devolve uma palavra da página zer
 - Custo da leitura dupla (`make test-perf`, faixa inteira da `digitando`): a 32 kHz a média foi de 0,637 para 0,664 do quadro e o pior quadro de 0,813 para 0,851; 22 kHz de 0,476 para 0,496. Nenhum quadro atrasado, 0 subfluxos, folga mínima 842 (era 834).
 - O teste entrou no `make test`. `GLITCH_DIR`, `GLITCH_N`, `GLITCH_MAX`, `GLITCH_AT` e `JANELA` servem para investigar (com `GLITCH_MAX`/`GLITCH_AT` e o driver antigo reproduzem-se os dois sintomas).
 
-**CONFIRMADO PELO USUÁRIO** (2026-12-25): com a ROM corrigida (mesmas faixas), "agora deu certo" no hardware. Ele não detalhou o resultado por console nem o valor de `G`.
+**CONFIRMADO PELO USUÁRIO** (2026-12-25): com a ROM corrigida (mesmas faixas), "agora deu certo" no hardware. Linha de diagnóstico lida no SupaBoy: `E00 U00 R288E W7C76=7C76 G02AD` (transcrita à mão pelo usuário). `G` = `$02AD` = 685 leituras erradas da porta 0 rejeitadas: **a causa está confirmada nesse console**. Sem erros de porta nem subfluxos, blocos enviados = recebidos, 1000 blocos (`$C76 - $88E`) de folga no anel. No SNES 1-chip o valor de `G` ainda não foi informado.
 
 **NÃO VALIDADO / inferido**:
-- Que a leitura errada é exatamente o que acontecia nos consoles: o valor de `G` neles não foi informado. A injeção mostra que **uma** leitura errada basta para cada sintoma e que o driver novo a tolera; a forma real do erro (OR dos bits, duração) é um modelo.
+- Que a leitura errada também é a causa no SNES 1-chip: falta o valor de `G` nele (no SupaBoy está confirmada, ver acima). A injeção mostra que **uma** leitura errada basta para cada sintoma e que o driver novo a tolera; a forma real do erro (OR dos bits, duração) é um modelo.
 - Por que um console emudece e o outro toca lixo: a explicação (momento em que cai a primeira leitura errada) é inferência.
 - Hipóteses descartadas só por análise/emulador, não em console: estado inicial de DSP/ARAM (o driver escreve todos os registradores que usa; passou com estado aleatório), deriva do estimador (timer e DSP usam o mesmo cristal), decodificação do BRR (o Mesen2 segue o DSP real; a ROM toca bem nele), FastROM (o código e a tela rodam do mesmo chip na mesma velocidade e funcionam), cabeçalho/tamanho (ROM de 4 MB, `verify_header.py` ok, template idêntico ao do repositório).
 - A linha de diagnóstico e o comando QUERY só foram vistos no emulador.
