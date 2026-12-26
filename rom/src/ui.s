@@ -8,13 +8,22 @@
 .smart +
 .include "hw.inc"
 .include "skin.inc"
+.ifdef MSU                      ; variante do sd2snes (player_msu.s, data_msu.s)
+.import track_info, title_table, time_table
+.importzp bar, khz, no_core
+TITLE_MAX = 63
+.else
 .import track_info, track_table, title_table
 .import mul16
-.importzp state, cur_idx, cursor, vol, mode, elapsed, ntracks, pos_blk, mulA, mulB, mulR, btn_i, btn_t, sp_i
-.import spec_bars
-.export ui_init, ui_update, ui_diag, textbuf, gfxbuf, oambuf, bar_h
+.importzp pos_blk, mulA, mulB, mulR
+.export ui_diag
 .import diag, dg_w, dg_g, errs, underruns
 .importzp rpos, rflags, wext
+TITLE_MAX = 31
+.endif
+.importzp state, cur_idx, cursor, vol, mode, elapsed, ntracks, btn_i, btn_t, sp_i
+.import spec_bars
+.export ui_init, ui_update, textbuf, gfxbuf, oambuf, bar_h
 .exportzp ui_dirty
 
 TEXT_CELLS = 32 * 28
@@ -83,7 +92,14 @@ bar_h:    .res 16              ; alturas atuais das barras, em pixels (0 a 56)
 
 .segment "RODATA"
 s_snesamp: .asciiz "SNESAMP"
+.ifdef MSU
+s_none:   .asciiz "NO MUSIC IN THIS FOLDER"
+s_nocore: .asciiz "SNESAMP CORE NOT LOADED"
+s_more:   .asciiz " MORE"
+s_notime: .asciiz "--:--"
+.else
 s_none:   .asciiz "NO TRACKS IN THIS ROM"
+.endif
 s_playlist: .asciiz "PLAYLIST"
 s_khz:    .asciiz "kHz"
 mq_sep:   .byte "  ***  "      ; separador do letreiro circular (como no Winamp)
@@ -194,6 +210,37 @@ put_str:                        ; [str] ate o zero ou u_cnt caracteres
     sep #$20
 .endmacro
 
+.ifdef MSU
+set_rec:                        ; A = idx -> rec = titulo, u_secs = duracao (0 = desconhecida)
+    phx
+    rep #$20
+    and #$00FF
+    asl
+    tax
+    lda f:time_table,x
+    sta u_secs
+    txa
+    asl
+    asl
+    asl
+    asl
+    asl                         ; idx * 64
+    clc
+    adc #.loword(title_table)
+    sta rec
+    sep #$20
+    lda #^title_table
+    sta rec+2
+    plx
+    rts
+
+set_title:                      ; rec -> str = titulo
+    ldy rec
+    sty str
+    lda rec+2
+    sta str+2
+    rts
+.else
 set_rec:                        ; A = idx -> rec
     rep #$20
     and #$00FF
@@ -228,6 +275,7 @@ set_title:                      ; rec -> str = titulo
     lda #^title_table
     sta str+2
     rts
+.endif
 
 put_time:                       ; u_secs -> mm:ss
     stz u_min
@@ -346,7 +394,16 @@ draw_display:
     bne @have
     lda #ATTR_GREEN
     sta u_attr
+.ifdef MSU
+    TXTPOS 10, 4                ; abaixo do espectro
+    lda no_core
+    beq @empty
+    PUTLIT s_nocore
+    rts
+@empty:
+.else
     TXTPOS 5, 3
+.endif
     PUTLIT s_none
     rts
 @have:
@@ -359,6 +416,19 @@ draw_display:
     TXTPOS 7, 2
     lda #'/'
     jsr put_char
+.ifdef MSU
+    ldy u_secs
+    bne @known
+    PUTLIT s_notime
+    bra @sp
+@known:
+    jsr put_time
+@sp:
+    lda #' '
+    jsr put_char
+    lda khz
+    beq @nokhz
+.else
     ldy #18
     rep #$20
     lda [rec],y
@@ -378,8 +448,12 @@ draw_display:
     lsr
     lsr                         ; pitch / 128 = kHz
     sep #$20
+.endif
     jsr put_dec_nz
     PUTLIT s_khz
+.ifdef MSU
+@nokhz:
+.endif
     ; linha 8: nn/nn MODO
     TXTPOS 8, 2
     lda cur_idx
@@ -410,6 +484,9 @@ draw_display:
     lda #5
     sta u_cnt
     jsr put_str
+.ifdef MSU
+    jsr put_more
+.endif
     ; linha 10: titulo, sempre rolando (draw_marquee)
     jsr set_title
     jsr str_len
@@ -463,13 +540,13 @@ mq_draw:
     bne @l
     rts
 
-; [str] -> A = comprimento (ate 31)
+; [str] -> A = comprimento (ate TITLE_MAX)
 str_len:
     ldy #0
 @l: lda [str],y
     beq @e
     iny
-    cpy #31
+    cpy #TITLE_MAX
     bne @l
 @e: tya
     rts
@@ -630,16 +707,25 @@ draw_list_full:
     lda #17
     sta u_cnt
     jsr put_str
+.ifdef MSU
+    ldy u_secs
+    beq @notime
+    rep #$20
+.else
     ldy #18
     rep #$20
     lda [rec],y
     sta u_secs
+.endif
     lda u_rowoff
     clc
     adc #(25 * 2)
     tax
     sep #$20
     jsr put_time
+.ifdef MSU
+@notime:
+.endif
     inc u_i
     lda u_i
     cmp #LIST_ROWS
@@ -964,6 +1050,16 @@ gfx_bars:
     sep #$20
     rts
 
+.ifdef MSU
+calc_knob:                      ; knob_x = 8 + posicao dada pelo firmware (0 a 225)
+    lda state
+    beq @z
+    lda bar
+@z: clc
+    adc #8
+    sta knob_x
+    rts
+.else
 ; ================================================================ marcador da barra de busca
 ; knob_x = 8 + pos_blk * 225 / blocos da faixa (usa 16 bits altos quando a faixa tem mais de 65535 blocos)
 calc_knob:
@@ -1039,6 +1135,7 @@ div32:
 @n: dey
     bne @l
     rts
+.endif
 
 ; ================================================================ interface
 ui_init:
@@ -1098,6 +1195,47 @@ ui_init:
     sta ui_dirty
     rts
 
+.ifdef MSU
+; linha 9, "+nnn MORE": musicas da pasta que nao couberam na lista
+put_more:
+    rep #$20
+    lda f:track_info+9
+    beq @no
+    cmp #1000
+    bcc @n
+    lda #999
+@n: ldy #0
+@h: cmp #100
+    bcc @t
+    sbc #100
+    iny
+    bra @h
+@t: sta u_secs
+    sep #$20
+    lda #ATTR_GRAY
+    sta u_attr
+    TXTPOS 9, 2
+    lda #'+'
+    jsr put_char
+    tya
+    beq @small
+    clc
+    adc #'0'
+    jsr put_char
+    lda u_secs
+    jsr put_dec2
+    bra @txt
+@small:
+    lda u_secs
+    jsr put_dec_nz
+@txt:
+    PUTLIT s_more
+    rts
+.a16
+@no:
+    sep #$20
+    rts
+.else
 ; Linha de diagnostico (L+R), linha 16: "Eee Uuu Rfrrr Wwwww=xxxx Ggggg" em hexadecimal
 ;   E = erros de porta do 65816 (timeout do eco, checksum da posicao)   U = subfluxos
 ;   R = flags do driver (2 = tocando, 1 = subfluxo) e posicao de leitura (12 bits)
@@ -1171,6 +1309,7 @@ put_hex1:
     adc #6                      ; C = 1: +7 ('A' - '9' - 1)
 @d: adc #'0'
     jmp put_char
+.endif
 
 ; marcador da busca nos sprites 0 e 1 (tiles 1 e 2, prioridade 3)
 put_knob:
@@ -1231,6 +1370,11 @@ ui_update:
     lda mode
     cmp sig+5
     bne @disp
+.ifdef MSU
+    lda khz
+    cmp sig+6
+    bne @disp
+.endif
     lda elapsed
     cmp sig+2
     bne @time
@@ -1259,6 +1403,10 @@ ui_update:
     sta sig+4
     lda mode
     sta sig+5
+.ifdef MSU
+    lda khz
+    sta sig+6
+.endif
     jsr draw_display
     jsr gfx_icon
     jsr gfx_vol

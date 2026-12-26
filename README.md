@@ -61,7 +61,7 @@ A 15-minute EP fits in 4 MB; a half-hour one fits in 8 MB, with a sound that is 
 - **Streaming:** the main processor (65816) pushes BRR blocks from the ROM into a memory ring on the SPC700 through a three-port *handshake*. The SPC700 driver estimates the DSP's read position, and the 65816 keeps the ring full. If the ring runs empty, the player restarts on its own.
 - **Seek and pause** use BRR *keyframes* (a block with no dependencies, about every 0.5 s), so they don't click.
 - **Video:** Mode 1, 8×8 font on BG3, spectrum, seek, playlist and scrolling titles, with every PPU write done inside V-blank (audited by a test).
-- **ROMs:** 4 MB HiROM and 8 MB ExHiROM, built from the same source code.
+- **ROMs:** 4 MB HiROM and 8 MB ExHiROM, built from the same source code. A third, 64 KB variant (`build/msu64.sfc`) is the screen of a player that runs inside the sd2snes / FXPAK Pro cartridge; it needs that cartridge's modified firmware, and was tested on an FXPAK Pro Rev.B.
 - **Site size:** a single `web/dist/site.js` (ROM templates embedded), which also works via `file://`.
 
 The full log of decisions, measurements and what was **not** validated is in [`PLANO.md`](PLANO.md) (in Portuguese).

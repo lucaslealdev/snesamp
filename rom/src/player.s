@@ -20,22 +20,7 @@ MAX_PER_FRAME = 40
 VOL_DEFAULT   = 12
 SEEK_SECS     = 10
 
-JOY_B = $8000
-JOY_Y = $4000
-JOY_SELECT = $2000
-JOY_START = $1000
-JOY_UP = $0800
-JOY_DOWN = $0400
-JOY_LEFT = $0200
-JOY_RIGHT = $0100
-JOY_A = $0080
-JOY_X = $0040
-JOY_L = $0020
-JOY_R = $0010
-
-ST_STOP = 0
-ST_PLAY = 1
-ST_PAUSE = 2
+.include "defs.inc"
 
 .segment "ZEROPAGE"
 ; --- fluxo
@@ -138,8 +123,7 @@ FINAL_SEQ .set ((driver_end - driver + 1) & $FF)
 .if FINAL_SEQ = 0
 FINAL_SEQ .set 1
 .endif
-rep_tbl:   .byte 0, 1, 2, 0, 2
-shuf_tbl:  .byte 0, 0, 0, 1, 1
+.include "modes.inc"
 
 .segment "CODE"
 .a8
@@ -439,26 +423,7 @@ set_rec:
     rts
 
 ; ================================================================ aritmetica
-; mulA (16) * mulB (16) -> mulR (32). Entra e sai em A16 (rep #$20 antes).
-mul16:
-    stz mulR
-    stz mulR+2
-    stz mulA+2
-    ldy #16
-@l: lsr mulB
-    bcc @n
-    lda mulR
-    clc
-    adc mulA
-    sta mulR
-    lda mulR+2
-    adc mulA+2
-    sta mulR+2
-@n: asl mulA
-    rol mulA+2
-    dey
-    bne @l
-    rts
+.include "mul16.inc"
 
 ; tk (24 bits) -> sec, sacc usando hbps (meios-blocos por segundo)
 blocks_to_time:
@@ -528,142 +493,7 @@ advance_clock:
     sta clk_r+2
     rts
 
-; ================================================================ ordem de reproducao
-; order[] = faixas nao marcadas "pular" (flags bit 0), embaralhadas por LCG se shuffle
-build_order:
-    stz ord_n
-    lda ntracks
-    bne @go
-    rts
-@go:
-    stz bo_i
-@i: lda bo_i
-    jsr set_rec
-    ldy #22
-    lda [rec],y
-    and #$01
-    bne @skip
-    rep #$20
-    lda ord_n
-    and #$00FF
-    tax
-    sep #$20
-    lda bo_i
-    sta order,x
-    inc ord_n
-@skip:
-    inc bo_i
-    lda bo_i
-    cmp ntracks
-    bne @i
-    lda shuffle
-    beq @fim
-    lda ord_n
-    cmp #2
-    bcc @fim
-    rep #$20
-    lda f:track_info+8          ; semente guardada na ROM: o embaralhamento e reprodutivel
-    sta seed
-    sep #$20
-    lda ord_n
-    dec
-    sta sh_i                    ; Fisher-Yates: i = n-1 ate 1
-@sh:
-    lda sh_i
-    inc
-    sta sh_m
-    jsr rand_mod
-    sta sh_j
-    rep #$20
-    lda sh_i
-    and #$00FF
-    tax
-    lda sh_j
-    and #$00FF
-    tay
-    sep #$20
-    lda order,x
-    pha
-    lda order,y
-    sta order,x
-    pla
-    sta order,y
-    dec sh_i
-    bne @sh
-    lda state                   ; a faixa atual vai para o inicio
-    beq @fim
-    ldx #0
-@f: lda order,x
-    cmp cur_idx
-    beq @sw
-    inx
-    cpx ord_n
-    bne @f
-    bra @fim
-@sw:
-    lda order
-    pha
-    lda order,x
-    sta order
-    pla
-    sta order,x
-@fim:
-    rts
-
-; sh_m (2..99) -> A = numero em [0, sh_m)  (LCG de 16 bits: seed = seed * 25173 + 13849, usa o byte alto)
-rand_mod:
-    lda sh_m
-    dec
-    sta sh_mask
-    lsr
-    ora sh_mask
-    sta sh_mask
-    lsr
-    lsr
-    ora sh_mask
-    sta sh_mask
-    lsr
-    lsr
-    lsr
-    lsr
-    ora sh_mask
-    sta sh_mask                 ; menor 2^k - 1 >= m - 1
-@try:
-    rep #$20
-    lda seed
-    sta mulA
-    lda #25173
-    sta mulB
-    jsr mul16
-    lda mulR
-    clc
-    adc #13849
-    sta seed
-    sep #$20
-    lda seed+1
-    and sh_mask
-    cmp sh_m
-    bcs @try
-    rts
-
-; A8 = idx -> opos = posicao em order[] (0 se nao estiver)
-find_opos:
-    sta t0
-    ldx #0
-    lda ord_n
-    beq @no
-@l: lda order,x
-    cmp t0
-    beq @ok
-    inx
-    cpx ord_n
-    bne @l
-@no:
-    lda #0
-    rts
-@ok:
-    txa
-    rts
+.include "order.inc"
 
 ; ================================================================ fila de fronteiras de faixa (para o relogio e a tela)
 ; entrada: w (3) = wext no fim da faixa anterior, idx ($FF = fim), opos, pitch (2)
@@ -1078,185 +908,7 @@ do_seek:
     sep #$20
     rts
 
-; ================================================================ entrada
-read_joy:
-@busy:
-    lda HVBJOY
-    and #$01
-    bne @busy
-    rep #$20
-    lda joy
-    sta joy_old
-    lda JOY1L
-    sta joy
-    eor joy_old
-    and joy
-    sta joy_new
-    sep #$20
-    rts
-
-; testa botoes recem-apertados: A16 = mascara; Z=0 se algum
-.macro FLASH n
-    lda #n
-    sta btn_i
-    lda #8
-    sta btn_t
-.endmacro
-
-.macro PRESSED mask
-    rep #$20
-    lda joy_new
-    and #mask
-    sep #$20
-.endmacro
-
-handle_input:
-    lda ntracks
-    bne @have
-    rts
-@have:
-    PRESSED JOY_UP
-    beq @n1
-    lda cursor
-    beq @n1
-    dec cursor
-@n1:
-    PRESSED JOY_DOWN
-    beq @n2
-    lda cursor
-    inc
-    cmp ntracks
-    bcs @n2
-    sta cursor
-@n2:
-    PRESSED JOY_A
-    beq @n3
-    FLASH 1
-    lda cursor
-    jsr play_from_start
-@n3:
-    PRESSED JOY_B
-    beq @n4
-    lda state
-    beq @bplay
-    cmp #ST_PLAY
-    bne @bres
-    FLASH 2
-    jsr do_pause
-    bra @n4
-@bres:
-    FLASH 1
-    jsr do_resume
-    bra @n4
-@bplay:
-    FLASH 1
-    lda cursor
-    jsr play_from_start
-@n4:
-    PRESSED JOY_START
-    beq @n5
-    lda state
-    beq @n5
-    FLASH 3
-    jsr do_stop
-@n5:
-    PRESSED JOY_R
-    beq @n6
-    lda ord_n
-    beq @n6
-    FLASH 4
-    lda cur_opos
-    inc
-    cmp ord_n
-    bcc @goR
-    lda #0
-@goR:
-    jsr goto_order
-@n6:
-    PRESSED JOY_L
-    beq @n7
-    lda ord_n
-    beq @n7
-    FLASH 0
-    lda cur_opos
-    bne @pv
-    lda ord_n
-@pv:
-    dec
-    jsr goto_order
-@n7:
-    PRESSED JOY_X
-    beq @n8
-    lda vol
-    cmp #15
-    bcs @n8
-    inc vol
-    jsr apply_vol
-@n8:
-    PRESSED JOY_Y
-    beq @n9
-    lda vol
-    beq @n9
-    dec vol
-    jsr apply_vol
-@n9:
-    PRESSED JOY_RIGHT
-    beq @n10
-    lda state
-    beq @n10
-    lda #1
-    jsr do_seek
-@n10:
-    PRESSED JOY_LEFT
-    beq @n11
-    lda state
-    beq @n11
-    lda #0
-    jsr do_seek
-@n11:
-    PRESSED JOY_SELECT
-    beq @fim
-    jsr next_mode
-@fim:
-    rts
-
-; A = posicao em order[] -> toca essa faixa do inicio
-goto_order:
-    rep #$20
-    and #$00FF
-    tax
-    sep #$20
-    lda order,x
-    jmp play_from_start
-
-next_mode:
-    lda shuffle
-    sta t0
-    lda mode
-    inc
-    cmp #5
-    bcc @m
-    lda #0
-@m: sta mode
-    rep #$20
-    and #$00FF
-    tax
-    sep #$20
-    lda f:rep_tbl,x
-    sta repeat
-    lda f:shuf_tbl,x
-    sta shuffle
-    cmp t0
-    beq @fim                    ; so refaz a ordem se o aleatorio mudou
-    jsr build_order
-    lda cur_idx
-    jsr find_opos
-    sta cur_opos
-    lda str_idx
-    jsr find_opos
-    sta opos
-@fim:
-    rts
+.include "input.inc"
 
 ; ================================================================ servico por quadro
 read_spc:

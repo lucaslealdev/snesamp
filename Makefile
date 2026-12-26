@@ -5,7 +5,7 @@ LD65 ?= ld65
 B = build
 OBJ = $(B)/main.o $(B)/player.o $(B)/ppu.o $(B)/ui.o $(B)/data.o
 
-all: $(B)/hirom4.sfc $(B)/manifest.json $(B)/exhirom8.sfc $(B)/manifest8.json
+all: $(B)/hirom4.sfc $(B)/manifest.json $(B)/exhirom8.sfc $(B)/manifest8.json $(B)/msu64.sfc
 
 $(B)/manifest.json: $(B)/hirom4.sfc tools/make_manifest.py
 	python3 tools/make_manifest.py $(B)/labels.txt $@ hirom4
@@ -46,7 +46,8 @@ $(B)/main.o: rom/src/main.s rom/src/hw.inc
 	@mkdir -p $(B)
 	$(CA65) -g -I rom/src -o $@ $<
 
-$(B)/player.o: rom/src/player.s rom/src/hw.inc $(B)/driver.bin
+COMMON = $(addprefix rom/src/,hw.inc defs.inc modes.inc mul16.inc order.inc input.inc)
+$(B)/player.o: rom/src/player.s $(COMMON) $(B)/driver.bin
 	$(CA65) -g -I rom/src --bin-include-dir $(B) -o $@ $<
 
 $(B)/ppu.o: rom/src/ppu.s rom/src/hw.inc $(B)/font.bin $(B)/cgram.bin $(B)/skin.inc
@@ -70,8 +71,22 @@ $(B)/exhirom8.sfc: $(OBJ) $(B)/hdr_exhirom8.o rom/cfg/exhirom8.cfg tools/fix_che
 	$(LD65) -C rom/cfg/exhirom8.cfg -o $@ -Ln $(B)/labels8.txt -m $(B)/exhirom8.map $(OBJ) $(B)/hdr_exhirom8.o
 	python3 tools/fix_checksum.py $@ 0x40FFC0
 
+# variante para o cartucho sd2snes / FXPAK Pro: o firmware decodifica a musica do cartao, a ROM so controla (MSU-1)
+MSU_OBJ = $(B)/main.o $(B)/ppu.o $(addprefix $(B)/msu_,player.o ui.o data.o hdr.o)
+$(B)/msu_player.o: rom/src/player_msu.s $(COMMON)
+	$(CA65) -g -D MSU -I rom/src -o $@ $<
+$(B)/msu_ui.o: rom/src/ui.s rom/src/hw.inc $(B)/skin.inc
+	$(CA65) -g -D MSU -I rom/src -I $(B) -o $@ $<
+$(B)/msu_data.o: rom/src/data_msu.s
+	$(CA65) -g -o $@ $<
+$(B)/msu_hdr.o: rom/src/hdr_msu64.s
+	$(CA65) -g -o $@ $<
+$(B)/msu64.sfc: $(MSU_OBJ) rom/cfg/msu64.cfg tools/fix_checksum.py
+	$(LD65) -C rom/cfg/msu64.cfg -o $@ -Ln $(B)/labels_msu.txt -m $(B)/msu64.map $(MSU_OBJ)
+	python3 tools/fix_checksum.py $@ 0xFFC0
+
 # testes: unidade (Node), cabecalho, tela (lista de faixas) e player (Mesen2 sem interface)
-test: demo play edge ex8
+test: demo play edge ex8 test-msu
 	python3 tools/verify_header.py $(B)/exhirom8.sfc 0x40FFC0
 	node --test tests/js/*.test.mjs
 	python3 tools/verify_header.py $(B)/hirom4.sfc 0xFFC0
@@ -86,6 +101,16 @@ test: demo play edge ex8
 	T_BTN_PREV=$$(grep T_BTN_PREV $(B)/skin.inc | cut -d' ' -f3) T_ST_STOP=$$(grep T_ST_STOP $(B)/skin.inc | cut -d' ' -f3) LABELS=$(CURDIR)/$(B)/labels8.txt tools/run_mesen.sh $(B)/play8.sfc $(B)/play/out8 tests/ui_test.lua
 	LABELS=$(CURDIR)/$(B)/labels8.txt EXPECTED=tests/expected_empty.txt tools/run_mesen.sh $(B)/exhirom8.sfc $(B)/out tests/screen_test.lua
 	$(MAKE) test-ex8
+
+# variante do sd2snes: o roteiro faz o papel do firmware; depois, com o MSU-1 do Mesen2
+MSU_CASES = geral modos erros vazia semcore cheia
+test-msu: $(B)/msu64.sfc
+	mkdir -p $(B)/msu
+	python3 tools/verify_header.py $(B)/msu64.sfc 0xFFC0
+	for c in $(MSU_CASES); do CASE=$$c LABELS=$(CURDIR)/$(B)/labels_msu.txt tools/run_mesen.sh $(B)/msu64.sfc $(B)/msu tests/msu_test.lua || { cat $(B)/msu/msu_$$c.txt; exit 1; }; done
+	cp $(B)/msu64.sfc $(B)/msu/real.sfc && : > $(B)/msu/real.msu
+	for i in 0 1 2; do { printf 'MSU1\0\0\0\0'; ffmpeg -v error -f lavfi -i "sine=$$((300 + 200 * i)):r=44100:d=1" -ac 2 -f s16le -; } > $(B)/msu/real-$$i.pcm; done
+	LABELS=$(CURDIR)/$(B)/labels_msu.txt tools/run_mesen.sh $(B)/msu/real.sfc $(B)/msu tests/msu_real_test.lua; cat $(B)/msu/msu_real.txt
 
 # ROM de 8 MB (ExHiROM) com uma faixa atravessando $FF -> $41
 ex8: all

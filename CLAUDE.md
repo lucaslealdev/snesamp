@@ -15,6 +15,7 @@ Toolchain externa: `ca65`/`ld65` (65816), `asar` (SPC700, padrão em `~/.local/s
 - `node --test tests/js/*.test.mjs` — só os testes unitários do JS; um arquivo: `node --test tests/js/brr.test.mjs`.
 - Um teste no emulador: `[VAR=...] tools/run_mesen.sh <rom.sfc> <pasta_saida> tests/<nome>_test.lua` (variáveis como `FRAMES`, `TIMEOUT`, `LABELS`, `EXPECTED` pelo ambiente; para ROM de 8 MB use `LABELS=$PWD/build/labels8.txt`). Veja no `Makefile` a receita do alvo para saber qual ROM e variáveis cada teste espera.
 - Alvos auxiliares: `demo`, `play`, `edge`, `ex8` (ROMs de teste), `test-ex8`, `test-stress`, `test-30min`, `test-long`, `test-perf` (lentos, medem CPU/deriva).
+- `make test-msu` — variante do cartucho sd2snes (`build/msu64.sfc`); um caso só: `make test-msu MSU_CASES=modos`.
 - `make site` — template + pacote clássico `web/dist/site.js` (via `tools/build_site.mjs`).
 - Gerar ROM pela linha de comando (mesmo código do site, decodifica com ffmpeg): `node tools/make_rom.mjs saida.sfc a.mp3 b.wav [--size 8] [--pitch 0x800 | --pitches ...] [--skip 2,5]`.
 
@@ -28,6 +29,8 @@ Pipeline em duas metades que precisam concordar em formato binário:
 
 1. **Template da ROM** (`rom/`): `rom/src/*.s` (ca65, 65816: `main`, `player`, `ppu`, `ui`, `data`), `rom/spc/driver.s` (asar, SPC700; vira `build/driver.bin` e é embutido em `player.s`), `rom/cfg/*.cfg` (linker) e cabeçalhos `hdr_hirom4.s`/`hdr_exhirom8.s`. Os dois templates compartilham o mesmo código e diferem só em cfg/cabeçalho/base de endereços. Gráficos e fonte são gerados por `tools/gen_gfx.py` (de `rom/gfx/`) em `build/` (`font.bin`, `cgram.bin`, `skin.inc`), não são arquivos fonte editados à mão. `tools/fix_checksum.py` roda após o link.
 2. **Gerador JS** (`web/js/`, ES modules sem dependências): `pipeline.js` (decodifica → mono → reamostra → pré-ênfase → BRR; encoder em `brr.js`/`brr.worker.js`), `fit.js` (auto-ajuste de taxa ao orçamento de 4/8 MB; taxas definidas por valor de pitch do DSP), `spectrum.js` (FFT), `id3.js`, `rom.js` (`buildRom`: aloca faixas, escreve tabela de 24 B por faixa, títulos, espectro, checksum). `rom.js` localiza tudo pelo **manifesto** gerado do `labels.txt` do linker (`tools/make_manifest.py`), então renomear/mover labels no assembly exige regenerar o manifesto. `web/dist/site.js` embute os templates em base64 + o worker como texto, para funcionar por `file://`.
+
+Variante para o cartucho **sd2snes / FXPAK Pro** (`build/msu64.sfc`, 64 KB): o firmware do cartucho decodifica MP3/WAV do cartão e a ROM só controla, pelos registradores do MSU-1. Usa `player_msu.s`, `data_msu.s`, `hdr_msu64.s` e `cfg/msu64.cfg` no lugar de `player.s` e das tabelas; `ui.s` é compilado com `-D MSU`; playlist, controles e modos são comuns (`order.inc`, `input.inc`, `modes.inc`, `defs.inc`, `mul16.inc`). Os endereços de `data_msu.s` são um contrato com `src/snesamp.h` do repositório do sd2snes: mude os dois juntos. O que está em `.ifdef MSU` não pode mudar as ROMs de 4 e 8 MB.
 
 Streaming em runtime: o 65816 lê BRR da ROM e empurra para um anel na ARAM por handshake de 3 portas (3 apertos = 1 bloco de 9 bytes); o driver SPC700 estima a posição de leitura do DSP com o timer e devolve por 3 portas com checksum; underrun reinicia pelo caminho de RESTART. Detalhes e números medidos em `PLANO.md` §1.10.
 
