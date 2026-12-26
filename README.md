@@ -93,4 +93,4 @@ The ROM templates **contain no music or games**: only the player. The ROM you ge
 
 Fonts: Pixel Operator Mono 8 (CC0, Jayvee Enaguas) and font8x8 (public domain).
 
-**Code license:** yet to be decided by the author.
+**Code license:** Copyright (C) 2026 Lucas Leal. GNU General Public License, version 2 only ([`LICENSE`](LICENSE)), the same as the sd2snes firmware. It covers the generator, the tools and the player inside every ROM; the fonts keep their own licenses, and your music stays yours.
